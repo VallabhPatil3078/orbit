@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -87,7 +88,7 @@ func TestExecuteTiers_Timeout(t *testing.T) {
 	// Inject a very short timeout (50ms)
 	err := ExecuteTiers(context.Background(), tiers, nil, true, "", rep, 50*time.Millisecond, 50*time.Millisecond)
 
-	if err != ErrTaskTimeout {
+	if !errors.Is(err, ErrTaskTimeout) {
 		t.Fatalf("expected ErrTaskTimeout, got %v", err)
 	}
 }
@@ -112,7 +113,7 @@ func TestExecuteTiers_ProcessTreeCleanup(t *testing.T) {
 
 	err := ExecuteTiers(context.Background(), tiers, nil, true, "", rep, 50*time.Millisecond, 50*time.Millisecond)
 
-	if err != ErrTaskTimeout {
+	if !errors.Is(err, ErrTaskTimeout) {
 		t.Fatalf("expected ErrTaskTimeout, got %v", err)
 	}
 
@@ -154,7 +155,7 @@ func TestDetermineTaskStatus(t *testing.T) {
 
 	// 4. Timeout failure
 	status, ctxErr = DetermineTaskStatus(someErr, context.DeadlineExceeded)
-	if status != StatusFailed || ctxErr != context.DeadlineExceeded {
+	if status != StatusFailed || !errors.Is(ctxErr, context.DeadlineExceeded) {
 		t.Errorf("expected Failed/DeadlineExceeded, got %v/%v", status, ctxErr)
 	}
 }

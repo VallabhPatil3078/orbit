@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -74,7 +75,7 @@ var runCmd = &cobra.Command{
 		// 4. Execute Tiers
 		if err := runner.ExecuteTiers(ctx, tiers, changedFiles, forceAll, baseRef, rep, 10*time.Minute, 5*time.Second); err != nil {
 			rep.PipelineFinished(false)
-			if err == runner.ErrTaskTimeout {
+			if errors.Is(err, runner.ErrTaskTimeout) {
 				os.Exit(4) // Exit 4 for Timeout
 			}
 			os.Exit(3) // Exit 3 for Task Failure

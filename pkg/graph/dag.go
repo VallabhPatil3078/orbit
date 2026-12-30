@@ -39,7 +39,7 @@ func (g *DAG) AddNode(name, command, workingDir string, dependsOn, triggerPaths,
 	if timeout != "" {
 		d, err = time.ParseDuration(timeout)
 		if err != nil {
-			return fmt.Errorf("task %q has invalid timeout %q: %v", name, timeout, err)
+			return fmt.Errorf("task %q has invalid timeout %q: %w", name, timeout, err)
 		}
 		if d <= 0 {
 			return fmt.Errorf("task %q has invalid timeout %q: must be positive", name, timeout)

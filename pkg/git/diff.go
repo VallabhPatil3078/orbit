@@ -32,7 +32,7 @@ func GetChangedFiles(baseRef string) ([]string, error) {
 	cmd.Stdout = &out
 	err := cmd.Run()
 	if err != nil {
-		return nil, fmt.Errorf("git diff failed: %v", err)
+		return nil, fmt.Errorf("git diff failed: %w", err)
 	}
 
 	var files []string

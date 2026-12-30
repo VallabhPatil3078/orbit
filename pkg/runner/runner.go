@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -190,10 +191,10 @@ func ExecuteTiers(ctx context.Context, tiers [][]*graph.Node, changedFiles []str
 					}()
 
 					waitErr = pt.Wait()
-					pw.Close() // Ensure the scanner goroutine finishes
+					_ = pw.Close() // Ensure the scanner goroutine finishes
 					close(done)
 				} else {
-					pw.Close()
+					_ = pw.Close()
 					waitErr = err
 				}
 
@@ -217,23 +218,24 @@ func ExecuteTiers(ctx context.Context, tiers [][]*graph.Node, changedFiles []str
 		hasTimeout := false
 		for _, node := range tier {
 			res := resMap[node.Name]
-			if res.Status == StatusSkipped {
+			switch res.Status {
+			case StatusSkipped:
 				skipStates[res.Node.Name] = true
 				if rep != nil {
 					rep.TaskSkipped(res.Node.Name, "no relevant files changed")
 				}
-			} else if res.Status == StatusFailed {
+			case StatusFailed:
 				skipStates[res.Node.Name] = false
 				if rep != nil {
 					rep.TaskFailed(res.Node.Name, res.Output)
 				}
-				if res.CtxErr == context.DeadlineExceeded {
+				if errors.Is(res.CtxErr, context.DeadlineExceeded) {
 					hasTimeout = true
 					tierErrors = append(tierErrors, fmt.Errorf("task %s timed out", res.Node.Name))
 				} else {
 					tierErrors = append(tierErrors, fmt.Errorf("task %s failed", res.Node.Name))
 				}
-			} else {
+			default:
 				skipStates[res.Node.Name] = false
 				if rep != nil {
 					rep.TaskSucceeded(res.Node.Name)

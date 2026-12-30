@@ -171,6 +171,23 @@ Compare with the target branch, and fetch enough history to find where the branc
 - run: orbit run --quiet --base "origin/$GITHUB_BASE_REF"
 ```
 
+## Verifying a download
+
+Releases after v0.1.2 come with signed checksums, a software bill of materials for each archive, and build provenance. With the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify orbit_Linux_x86_64.tar.gz --repo VallabhPatil3078/orbit
+```
+
+Or with [cosign](https://docs.sigstore.dev/cosign/):
+
+```bash
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/VallabhPatil3078/orbit/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --check --ignore-missing checksums.txt
+```
+
 ## Troubleshooting
 
 - **`orbit: not found on PATH`:** add Go's bin directory, usually `~/go/bin`, to your `PATH`. Graphical Git clients may not read your shell's settings.

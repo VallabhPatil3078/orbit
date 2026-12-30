@@ -61,6 +61,11 @@
 
         <section class="features">
             <div class="feature-card">
+                <div class="feature-icon">🛡️</div>
+                <h3 class="feature-title">Checks What You Commit</h3>
+                <p class="feature-desc">Runs tasks on a copy of exactly the staged content, so a fix you forgot to stage can't hide a broken commit. Your files are never touched.</p>
+            </div>
+            <div class="feature-card">
                 <div class="feature-icon">⚡</div>
                 <h3 class="feature-title">Maximum Concurrency</h3>
                 <p class="feature-desc">Independent tasks run in parallel using Go Goroutines to maximize your CPU efficiency.</p>
@@ -73,12 +78,17 @@
             <div class="feature-card">
                 <div class="feature-icon">🎯</div>
                 <h3 class="feature-title">Smart Path Filtering</h3>
-                <p class="feature-desc">Automatically skips tasks if their relevant files haven't changed since the last commit.</p>
+                <p class="feature-desc">Skips tasks whose files haven't changed, and can hand each command just the files that did.</p>
             </div>
             <div class="feature-card">
                 <div class="feature-icon">📦</div>
                 <h3 class="feature-title">Zero Dependency</h3>
                 <p class="feature-desc">A single, compiled Go binary that won't bloat your project repository with heavy node_modules.</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">🔍</div>
+                <h3 class="feature-title">Clear Results</h3>
+                <p class="feature-desc">Live output, durations and the reason for every failure. A task that hangs is stopped, along with its child processes.</p>
             </div>
         </section>
 
@@ -94,6 +104,7 @@
                 </div>
                 <div class="window-body">
 <pre><code><span class="keyword">version</span>: <span class="number">1</span>
+<span class="keyword">run_against</span>: <span class="string">staged</span>
 
 <span class="keyword">tasks</span>:
   <span class="string">compile</span>:

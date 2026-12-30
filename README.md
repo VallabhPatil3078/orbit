@@ -45,6 +45,8 @@ orbit validate  # check orbit.yaml after editing it
 orbit run       # try it without committing
 ```
 
+New configurations check **staged** content, so `git add` your changes first. Orbit tells you if it leaves out unstaged edits; `orbit run --against working_tree` checks the files on disk.
+
 After cloning a repository that already has an `orbit.yaml`, run `orbit init` once to install the hook. Git does not install hooks by itself.
 
 A local hook is a convenience, not an enforcement: anyone can bypass it with `git commit --no-verify`. Run Orbit [in CI](#continuous-integration) as well.
@@ -95,7 +97,7 @@ With `run_against: staged`, tasks run in a temporary copy of the staged content 
 
 Things to know about this mode:
 
-- **Untracked files are absent.** List what tasks need, such as `node_modules` or `.venv`, in `link_paths`. `orbit init` adds the ones it finds. These are links: a task that writes to one changes the original.
+- **Untracked files are absent.** List what tasks need, such as `node_modules` or `.venv`, in `link_paths`. `orbit init` adds the ones it finds. These are links: a task that writes to one changes the original. On Windows, directories work for everyone, but linking a single file needs Developer Mode or administrator rights.
 - **Fixers have no effect,** because they change the copy. Use check modes such as `prettier --check`, or run fixers with `working_tree`.
 - **Workspaces and editable installs** can lead from a linked dependency back to files on disk. Orbit warns about the common cases if those files have unstaged changes.
 - **It is not a git repository.** Tasks that need the real one can find it in `ORBIT_REPO_ROOT`. Submodule directories are empty, and paths that lead out of the repository do not work.
@@ -116,6 +118,15 @@ Each task can read the list of changed files that match its filters:
 tasks:
   lint:
     command: 'xargs -0 npx eslint --no-warn-ignored < "$ORBIT_FILES0"'
+    trigger_paths: ["**/*.js"]
+```
+
+On Windows, commands run in `cmd`, which writes variables as `%ORBIT_FILES%` and has no `xargs`. PowerShell can read the list:
+
+```yaml
+tasks:
+  lint:
+    command: 'powershell -NoProfile -Command "$f = Get-Content -Encoding utf8 $env:ORBIT_FILES; if ($f) { npx eslint --no-warn-ignored $f; exit $LASTEXITCODE }"'
     trigger_paths: ["**/*.js"]
 ```
 
@@ -153,23 +164,36 @@ Options for `orbit run`:
 | Code | Meaning |
 |---|---|
 | `0` | Success |
-| `1` | Invalid configuration or usage, or Orbit could not do its work |
-| `2` | Dependency error: a cycle or an unknown task |
+| `1` | Invalid configuration or usage, such as an unknown task name on the command line, or Orbit could not do its work |
+| `2` | Dependency error in `orbit.yaml`: a cycle, or `depends_on` names an unknown task |
 | `3` | A task failed |
 | `4` | A task timed out (takes priority over `3`) |
 | `128 + n` | Stopped by signal `n`, for example `130` for Ctrl-C |
 
 ## Continuous integration
 
-Compare with the target branch, and fetch enough history to find where the branch began:
+For pull requests, run the tasks that the changes call for. This GitHub Actions workflow fetches the full history, so that Orbit can find where the branch began:
 
 ```yaml
-- uses: actions/checkout@v7
-  with:
-    fetch-depth: 0
-- run: orbit validate
-- run: orbit run --quiet --base "origin/$GITHUB_BASE_REF"
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  orbit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x"
+      - run: go install github.com/VallabhPatil3078/orbit@v0.2.0
+      - run: orbit validate
+      - run: orbit run --quiet --base "origin/$GITHUB_BASE_REF"
 ```
+
+Add the steps that install your own tools before the last one. In builds that are not for a pull request there is no base to compare with, so run everything: `orbit run --quiet --all`.
 
 ## Verifying a download
 
@@ -187,6 +211,19 @@ cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum --check --ignore-missing checksums.txt
 ```
+
+On macOS, use `shasum -a 256 --check --ignore-missing checksums.txt` for the last step.
+
+## Upgrading from 0.1
+
+Existing `orbit.yaml` files keep working. After installing the new version, in each repository:
+
+1. Run `orbit validate`. It now reports misspelled keys, which used to be ignored.
+2. Run `orbit init` to update the hook. It keeps your `orbit.yaml`.
+3. Consider adding `run_against: staged`, which is not turned on for existing configurations. Read [what it changes](#checking-staged-content) first.
+4. If a script reads Orbit's output or exit codes, or a Windows command contains extra quoting, see "Changed" in the [changelog](CHANGELOG.md).
+
+Update everyone who shares the repository: version 0.1 ignores `run_against` and `link_paths` without saying so.
 
 ## Troubleshooting
 

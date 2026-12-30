@@ -37,8 +37,8 @@ tasks:
 
   test:
     command: "echo Running tests..."
-    # Waits for lint. Runs independently since it has its own
-    # trigger_paths — see docs on cascade-skip for tasks with none.
+    # Waits for lint, but has its own trigger_paths, so it can run when lint
+    # is skipped. Without any, it would be skipped whenever lint is.
     depends_on: ["lint"]
     working_dir: "."          # run from a subdirectory if needed, e.g. "backend"
     timeout: "2m"               # optional — overrides the global default

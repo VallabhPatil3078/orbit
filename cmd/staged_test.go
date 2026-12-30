@@ -481,3 +481,44 @@ func TestStaged_TimeoutCleansUp(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+func TestStaged_SaysWhatIsNotChecked(t *testing.T) {
+	t.Parallel()
+	dir := stagedRepo(t, "run_against: staged\ntasks: {check: {command: tasktool contains good src/f, trigger_paths: ['src/**']}}\n")
+	if got := orbitIn(t, dir, "run"); strings.Contains(got.stderr, "Not included") {
+		t.Errorf("warned although everything is staged: %s", got.stderr)
+	}
+	testutil.Write(t, dir, "src/f", "broken")
+	testutil.Write(t, dir, "src/new", "")
+	testutil.Write(t, dir, "elsewhere", "")
+	got := orbitIn(t, dir, "run")
+	if got.code != 0 || !strings.Contains(got.stderr, "Not included: src/f, src/new\n") {
+		t.Errorf("%+v", got)
+	}
+	if got := orbitIn(t, dir, "run", "--against", "working_tree"); got.code != 3 || strings.Contains(got.stderr, "Not included") {
+		t.Errorf("%+v", got)
+	}
+}
+
+// The README recommends this way to use the list on Windows.
+func TestFileListInPowerShell(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "windows" {
+		t.Skip("documented for Windows")
+	}
+	dir := stagedRepo(t, `run_against: staged
+tasks:
+  check:
+    command: 'powershell -NoProfile -Command "$f = Get-Content -Encoding utf8 $env:ORBIT_FILES; if ($f) { tasktool contains good $f; exit $LASTEXITCODE }"'
+    trigger_paths: ["src/**"]
+`)
+	stageThenEdit(t, dir, "src/a é b", "good", "bad")
+	stageThenEdit(t, dir, "src/f", "good", "bad")
+	if got := orbitIn(t, dir, "run"); got.code != 0 {
+		t.Errorf("good: %+v", got)
+	}
+	stageThenEdit(t, dir, "src/f", "bad", "good")
+	if got := orbitIn(t, dir, "run"); got.code != 3 {
+		t.Errorf("bad: %+v", got)
+	}
+}

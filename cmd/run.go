@@ -100,6 +100,10 @@ func run(opts runOptions) error {
 		return err
 	}
 
+	if staged {
+		noteUnchecked(repo, p, skip)
+	}
+
 	ws, err := prepare(repo, configPath, p, staged, skip, files)
 	defer ws.remove()
 	if err != nil {

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+See [Upgrading from 0.1](README.md#upgrading-from-01).
+
 ### Added
 - `run_against: staged` checks a temporary copy of the staged content. New configurations use it; existing ones are unchanged. `--against` overrides it, and `link_paths` provides untracked dependencies.
 - `orbit run <task>...` runs the named tasks and what they depend on.
@@ -14,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Task and total durations, the reason for each failure, and the tasks that were not run because of one.
 - `orbit version`.
 - `orbit.yaml` is found from any directory inside the repository.
-- Warnings when the files on disk differ from what is being committed.
+- Warnings when the files on disk differ from what is being committed or checked.
 - Live streaming of task output.
 
 ### Changed
@@ -35,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A background process that keeps a task's output open is subject to the task's timeout.
 - The end of a failed task's output is no longer lost, and output is no longer printed twice.
 - Closing the terminal stops running tasks.
-- `orbit init` installs the hook in fresh clones, linked worktrees and submodules, never overwrites a backup, and makes the hook executable.
+- `orbit init` installs the hook in fresh clones, linked worktrees and submodules, and makes the hook executable. With `--force` it backs up `orbit.yaml` too, and it never overwrites a backup.
 - `orbit init` no longer discards a hook that runs Orbit alongside other commands.
 - Files with non-ASCII names now match path filters.
 - A `--base` value can no longer be interpreted as a git option.

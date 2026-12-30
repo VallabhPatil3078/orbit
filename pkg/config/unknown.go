@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/VallabhPatil3078/orbit/internal/suggest"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // UnknownKey is a key that this version of Orbit does not recognise.

@@ -223,7 +223,7 @@ func warnUnstaged(repo *git.Repo, p *pipeline, skip map[string]bool, changed []s
 	}
 	if untracked, err := repo.UntrackedFiles(); err == nil {
 		for _, name := range untracked {
-			if concernsTask(p, skip, name) {
+			if matchesTask(p, skip, name, true) {
 				forgotten = append(forgotten, name)
 			}
 		}
@@ -239,15 +239,41 @@ func warnUnstaged(repo *git.Repo, p *pipeline, skip map[string]bool, changed []s
 	}
 }
 
-// concernsTask considers only tasks with trigger paths. The others match any
-// file at all, so they say nothing about whether this one matters.
-func concernsTask(p *pipeline, skip map[string]bool, file string) bool {
+// noteUnchecked names files whose latest content a run against staged files
+// does not see, since a pass could be mistaken for approval of them.
+func noteUnchecked(repo *git.Repo, p *pipeline, skip map[string]bool) {
+	var names []string
+	if unstaged, err := repo.UnstagedFiles(); err == nil {
+		for _, name := range unstaged {
+			if matchesTask(p, skip, name, false) {
+				names = append(names, name)
+			}
+		}
+	}
+	if untracked, err := repo.UntrackedFiles(); err == nil {
+		for _, name := range untracked {
+			if matchesTask(p, skip, name, true) {
+				names = append(names, name)
+			}
+		}
+	}
+	if len(names) > 0 {
+		warn("Only staged content is checked. Not included: %s", abbreviate(names))
+		warn("To check the files on disk, use: orbit run --against working_tree")
+	}
+}
+
+// matchesTask reports whether any task that will run is interested in a file.
+// A task without trigger paths matches any file at all, which says little about
+// stray untracked files; onlyTriggers leaves such tasks out.
+func matchesTask(p *pipeline, skip map[string]bool, file string, onlyTriggers bool) bool {
 	for _, tier := range p.tiers {
 		for _, n := range tier {
-			if !skip[n.Name] && len(n.TriggerPaths) > 0 {
-				if ok, err := runner.Matches(n, file); err == nil && ok {
-					return true
-				}
+			if skip[n.Name] || onlyTriggers && len(n.TriggerPaths) == 0 {
+				continue
+			}
+			if ok, err := runner.Matches(n, file); err == nil && ok {
+				return true
 			}
 		}
 	}

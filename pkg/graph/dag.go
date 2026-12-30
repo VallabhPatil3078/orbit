@@ -80,7 +80,7 @@ func (g *DAG) BuildEdges() error {
 // TopologicalSort performs Kahn's Algorithm to sort the DAG into execution tiers.
 func (g *DAG) TopologicalSort() ([][]*Node, error) {
 	var tiers [][]*Node
-	
+
 	// Find all nodes with in-degree 0 (no dependencies)
 	var currentTier []*Node
 	for _, node := range g.Nodes {
@@ -119,4 +119,3 @@ func (g *DAG) TopologicalSort() ([][]*Node, error) {
 
 	return tiers, nil
 }
-

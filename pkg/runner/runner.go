@@ -79,11 +79,11 @@ func ExecuteTiers(ctx context.Context, tiers [][]*graph.Node, changedFiles []str
 			wg.Add(1)
 			go func(n *graph.Node) {
 				defer wg.Done()
-				
+
 				shouldSkip := false
 				if !forceAll {
 					hasOwnFilters := len(n.TriggerPaths) > 0 || len(n.IgnorePaths) > 0
-					
+
 					if hasOwnFilters {
 						shouldSkip = true
 						for _, file := range changedFiles {
@@ -101,12 +101,12 @@ func ExecuteTiers(ctx context.Context, tiers [][]*graph.Node, changedFiles []str
 							if ignored {
 								continue
 							}
-							
+
 							if len(n.TriggerPaths) == 0 {
 								shouldSkip = false
 								break
 							}
-							
+
 							for _, triggerGlob := range n.TriggerPaths {
 								match, err := checkMatch(triggerGlob, file)
 								if err != nil {
@@ -156,7 +156,7 @@ func ExecuteTiers(ctx context.Context, tiers [][]*graph.Node, changedFiles []str
 				if n.WorkingDir != "" {
 					cmd.Dir = n.WorkingDir
 				}
-				
+
 				var outBuf bytes.Buffer
 				var outMu sync.Mutex
 				pr, pw := io.Pipe()
@@ -177,7 +177,7 @@ func ExecuteTiers(ctx context.Context, tiers [][]*graph.Node, changedFiles []str
 
 				pt := NewProcessTree(cmd)
 				err := pt.Start()
-				
+
 				var waitErr error
 				if err == nil {
 					done := make(chan struct{})
@@ -188,7 +188,7 @@ func ExecuteTiers(ctx context.Context, tiers [][]*graph.Node, changedFiles []str
 						case <-done:
 						}
 					}()
-					
+
 					waitErr = pt.Wait()
 					pw.Close() // Ensure the scanner goroutine finishes
 					close(done)

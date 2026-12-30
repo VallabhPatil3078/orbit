@@ -14,7 +14,7 @@ func NewMockReporter() *MockReporter {
 	}
 }
 
-func (m *MockReporter) PipelineStarted()                               {}
+func (m *MockReporter) PipelineStarted()                              {}
 func (m *MockReporter) TierStarted(tierIndex int, taskNames []string) {}
 func (m *MockReporter) TaskStarted(task string)                       {}
 

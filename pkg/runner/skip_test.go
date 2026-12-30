@@ -14,22 +14,22 @@ func TestExecuteTiers_SkipLogic(t *testing.T) {
 		Command:      "echo A",
 		TriggerPaths: []string{"src/**"},
 	}
-	
+
 	nodeB := &graph.Node{
 		Name:      "B",
 		Command:   "echo B",
 		DependsOn: []string{"A"},
 	}
-	
+
 	nodeC := &graph.Node{
 		Name:         "C",
 		Command:      "echo C",
 		DependsOn:    []string{"A"},
 		TriggerPaths: []string{"test/**"},
 	}
-	
+
 	tiers := [][]*graph.Node{{nodeA}, {nodeB, nodeC}}
-	
+
 	tests := []struct {
 		name         string
 		changedFiles []string
@@ -73,7 +73,7 @@ func TestExecuteTiers_SkipLogic(t *testing.T) {
 			expectedSkip: map[string]bool{"A": false, "B": false, "C": false},
 		},
 	}
-	
+
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			rep := NewMockReporter()
@@ -85,7 +85,7 @@ func TestExecuteTiers_SkipLogic(t *testing.T) {
 			for task, shouldSkip := range tc.expectedSkip {
 				hasSkip := rep.SkippedTasks[task]
 				hasRun := rep.SucceededTasks[task]
-				
+
 				if shouldSkip {
 					if !hasSkip {
 						t.Errorf("Expected task %s to skip, but it did not.", task)
@@ -110,7 +110,7 @@ func TestExecuteTiers_MultiParentSkip(t *testing.T) {
 	nodeX := &graph.Node{Name: "X", Command: "echo X", TriggerPaths: []string{"**/*.go"}}
 	nodeY := &graph.Node{Name: "Y", Command: "echo Y", TriggerPaths: []string{"**/*.md"}}
 	nodeChild := &graph.Node{Name: "Child", Command: "echo Child", DependsOn: []string{"X", "Y"}}
-	
+
 	tiers := [][]*graph.Node{{nodeX, nodeY}, {nodeChild}}
 
 	t.Run("Only X runs", func(t *testing.T) {
@@ -121,7 +121,7 @@ func TestExecuteTiers_MultiParentSkip(t *testing.T) {
 			t.Errorf("Child should not skip when one parent (X) runs")
 		}
 	})
-	
+
 	t.Run("Both X and Y skip", func(t *testing.T) {
 		rep := NewMockReporter()
 		ExecuteTiers(context.Background(), tiers, []string{"unrelated.txt"}, false, "", rep, 10*time.Minute, 5*time.Second)
@@ -144,7 +144,7 @@ func TestExecuteTiers_BothFilters(t *testing.T) {
 			t.Errorf("Task should skip if file is ignored")
 		}
 	})
-	
+
 	t.Run("Trigger not ignored", func(t *testing.T) {
 		rep := NewMockReporter()
 		ExecuteTiers(context.Background(), tiers, []string{"src/main.go"}, false, "", rep, 10*time.Minute, 5*time.Second)

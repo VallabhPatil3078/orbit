@@ -18,10 +18,10 @@ var (
 func init() {
 	if runtime.GOOS == "windows" && os.Getenv("WT_SESSION") == "" {
 		iconSuccess = "[OK]"
-		iconFail    = "[FAIL]"
-		iconStart   = "->"
+		iconFail = "[FAIL]"
+		iconStart = "->"
 		iconFinishSuccess = "==="
-		iconFinishFail    = "[X]"
+		iconFinishFail = "[X]"
 	}
 }
 
@@ -78,7 +78,7 @@ func (r *TextReporter) PipelineFinished(success bool) {
 // This is useful for CI/CD environments.
 type QuietReporter struct{}
 
-func (r *QuietReporter) PipelineStarted()                               {}
+func (r *QuietReporter) PipelineStarted()                              {}
 func (r *QuietReporter) TierStarted(tierIndex int, taskNames []string) {}
 func (r *QuietReporter) TaskStarted(task string)                       {}
 func (r *QuietReporter) TaskSkipped(task string, reason string)        {}

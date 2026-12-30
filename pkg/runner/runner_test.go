@@ -16,7 +16,7 @@ import (
 func TestExecuteTiers_Success(t *testing.T) {
 	node1 := &graph.Node{Name: "echo1", Command: "echo 1"}
 	node2 := &graph.Node{Name: "echo2", Command: "echo 2"}
-	
+
 	tiers := [][]*graph.Node{
 		{node1, node2},
 	}
@@ -51,7 +51,7 @@ func TestExecuteTiers_RunsConcurrently(t *testing.T) {
 
 	node1 := &graph.Node{Name: "sleep1", Command: sleepCmd}
 	node2 := &graph.Node{Name: "sleep2", Command: sleepCmd}
-	
+
 	tiers := [][]*graph.Node{
 		{node1, node2},
 	}
@@ -81,12 +81,12 @@ func TestExecuteTiers_Timeout(t *testing.T) {
 
 	nodeSlow := &graph.Node{Name: "slow_task", Command: sleepCmd}
 	tiers := [][]*graph.Node{{nodeSlow}}
-	
+
 	rep := NewMockReporter()
-	
+
 	// Inject a very short timeout (50ms)
 	err := ExecuteTiers(context.Background(), tiers, nil, true, "", rep, 50*time.Millisecond, 50*time.Millisecond)
-	
+
 	if err != ErrTaskTimeout {
 		t.Fatalf("expected ErrTaskTimeout, got %v", err)
 	}
@@ -107,15 +107,15 @@ func TestExecuteTiers_ProcessTreeCleanup(t *testing.T) {
 
 	nodeTree := &graph.Node{Name: "tree_task", Command: shellCmd}
 	tiers := [][]*graph.Node{{nodeTree}}
-	
+
 	rep := NewMockReporter()
-	
+
 	err := ExecuteTiers(context.Background(), tiers, nil, true, "", rep, 50*time.Millisecond, 50*time.Millisecond)
-	
+
 	if err != ErrTaskTimeout {
 		t.Fatalf("expected ErrTaskTimeout, got %v", err)
 	}
-	
+
 	if runtime.GOOS != "windows" {
 		// Read the PID from the file
 		pidBytes, err := os.ReadFile(pidFile)

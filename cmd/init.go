@@ -70,7 +70,7 @@ tasks:
 				fmt.Printf("Error reading existing pre-commit hook: %v\n", readErr)
 				return
 			}
-			
+
 			if bytes.Contains(existingContent, []byte("exec orbit run")) {
 				fmt.Println("[V] Orbit is already installed in pre-commit hook.")
 			} else if !force {
@@ -82,12 +82,12 @@ tasks:
 				}
 			}
 		}
-		
+
 		if err := os.WriteFile(hookPath, hookContent, 0755); err != nil {
 			fmt.Printf("Error creating pre-commit hook: %v\n", err)
 			return
 		}
-		
+
 		fmt.Println("[V] Successfully installed Git pre-commit hook!")
 		fmt.Println("Orbit is ready! See the comments in orbit.yaml for a full feature walkthrough, or run 'orbit validate' to check your config.")
 	},

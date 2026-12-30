@@ -25,14 +25,14 @@ type OrbitConfig struct {
 func ParseConfig(filepath string) (*OrbitConfig, error) {
 	data, err := os.ReadFile(filepath)
 	if err != nil {
-		return nil, err 
+		return nil, err
 	}
 
 	var cfg OrbitConfig
 
 	err = yaml.Unmarshal(data, &cfg)
 	if err != nil {
-		return nil, err 
+		return nil, err
 	}
 
 	if len(cfg.Tasks) == 0 {

@@ -36,9 +36,8 @@ func TestRunCmd_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Expected output.txt to be created by the task, got error: %v", err)
 	}
-	
+
 	if strings.TrimSpace(string(content)) != "test" {
 		t.Errorf("Expected output.txt to contain 'test', got %q", string(content))
 	}
 }
-

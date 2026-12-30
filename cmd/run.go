@@ -25,7 +25,7 @@ var (
 var runCmd = &cobra.Command{
 	Use:   "run",
 	Short: "Executes the DAG pipeline",
-	Long: `Parses orbit.yaml, builds the DAG, and executes the tasks concurrently.`,
+	Long:  `Parses orbit.yaml, builds the DAG, and executes the tasks concurrently.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -90,4 +90,3 @@ func init() {
 	runCmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Suppress non-essential task output")
 	rootCmd.AddCommand(runCmd)
 }
-

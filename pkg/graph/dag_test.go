@@ -124,4 +124,3 @@ func TestAddNode_InvalidTimeout(t *testing.T) {
 		t.Errorf("expected error for unparseable timeout string")
 	}
 }
-

@@ -1,17 +1,15 @@
+# Checks for Orbit's own commits. These commands need a POSIX shell.
+version: 1
+run_against: staged
+
 tasks:
-  lint:
-    command: "echo Linting code..."
-    depends_on: []
-    trigger_paths: ["**/*.go"]
   format:
-    command: "echo Formatting code..."
-    depends_on: []
+    command: 'test -z "$(xargs -0 gofmt -l < "$ORBIT_FILES0" | tee /dev/stderr)"'
     trigger_paths: ["**/*.go"]
-  build:
-    command: "echo Building binary..."
-    depends_on: ["lint", "format"]
+  vet:
+    command: "go vet -trimpath ./..."
     trigger_paths: ["**/*.go", "go.mod", "go.sum"]
   test:
-    command: "echo Running tests..."
-    depends_on: ["build"]
-    trigger_paths: ["**/*.go"]
+    command: "go test -trimpath ./..."
+    depends_on: ["format", "vet"]
+    trigger_paths: ["**/*.go", "go.mod", "go.sum", "README.md", "orbit.yaml"]

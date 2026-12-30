@@ -11,6 +11,10 @@ permissions:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+    with:
+      # A shortage of runners must not block a release. Check that macOS has
+      # passed on main instead; see CONTRIBUTING.md.
+      skip-macos: true
 
   goreleaser:
     needs: ci

@@ -36,6 +36,6 @@ We follow [Conventional Commits](https://www.conventionalcommits.org/). Please f
 ## Releasing
 For maintainers:
 
-1. Make sure CI is green on `main`.
+1. Make sure CI is green on `main`, including macOS. The release workflow does not test macOS, because its runners are sometimes unavailable.
 2. In `CHANGELOG.md`, move the entries under "Unreleased" to the new version.
-3. Push a tag such as `v0.2.0`. The release workflow runs CI again, then builds, signs and publishes. A tag such as `v0.2.0-rc.1` creates a pre-release.
+3. Push a tag such as `v0.2.0`. The release workflow repeats the other checks, then builds, signs and publishes. A tag such as `v0.2.0-rc.1` creates a pre-release.

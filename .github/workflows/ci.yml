@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ "main" ]
   workflow_call: # by the release workflow
+    inputs:
+      skip-macos:
+        description: Leave out macOS, whose runners can be unavailable for hours
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.skip-macos && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

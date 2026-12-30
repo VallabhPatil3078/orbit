@@ -26,7 +26,7 @@ func (m *MockReporter) TaskSucceeded(task string) {
 	m.SucceededTasks[task] = true
 }
 
-func (m *MockReporter) TaskFailed(task string, output string) {
+func (m *MockReporter) TaskFailed(task, reason, output string) {
 	m.FailedTasks[task] = true
 }
 

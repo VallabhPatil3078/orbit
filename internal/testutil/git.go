@@ -20,30 +20,36 @@ var gitLocalEnv = []string{
 	"GIT_SHALLOW_FILE", "GIT_COMMON_DIR", "GIT_INTERNAL_SUPER_PREFIX",
 }
 
-// IsolateGit detaches the test from the user's git configuration and from any
-// repository named in the environment.
-func IsolateGit(t *testing.T) {
-	t.Helper()
+// IsolateGit detaches the test process from the user's git configuration and
+// from any repository named in the environment. Call it from TestMain; doing
+// it once per process leaves tests free to run in parallel.
+func IsolateGit() {
 	for _, name := range gitLocalEnv {
-		// Setenv first so the original value is restored after the test.
-		t.Setenv(name, "")
-		if err := os.Unsetenv(name); err != nil {
-			t.Fatal(err)
-		}
+		_ = os.Unsetenv(name)
 	}
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	for _, who := range []string{"AUTHOR", "COMMITTER"} {
-		t.Setenv("GIT_"+who+"_NAME", "Orbit Test")
-		t.Setenv("GIT_"+who+"_EMAIL", "test@example.com")
+	env := map[string]string{
+		"GIT_CONFIG_GLOBAL":   os.DevNull,
+		"GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_AUTHOR_NAME":     "Orbit Test",
+		"GIT_AUTHOR_EMAIL":    "test@example.com",
+		"GIT_COMMITTER_NAME":  "Orbit Test",
+		"GIT_COMMITTER_EMAIL": "test@example.com",
+		isolatedMarker:        "1",
+	}
+	for name, value := range env {
+		_ = os.Setenv(name, value)
 	}
 }
 
-// NewRepo creates an empty, isolated repository and returns its path with
-// symlinks resolved, so that it compares equal to paths printed by git.
+const isolatedMarker = "ORBIT_TEST_GIT_ISOLATED"
+
+// NewRepo creates an empty repository and returns its path with symlinks
+// resolved, so that it compares equal to paths printed by git.
 func NewRepo(t *testing.T, initArgs ...string) string {
 	t.Helper()
-	IsolateGit(t)
+	if os.Getenv(isolatedMarker) == "" {
+		t.Fatal("call testutil.IsolateGit from TestMain first")
+	}
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

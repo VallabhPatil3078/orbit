@@ -1,12 +1,9 @@
 package cmd
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/VallabhPatil3078/orbit/pkg/config"
@@ -28,8 +25,7 @@ var runCmd = &cobra.Command{
 	Short: "Executes the DAG pipeline",
 	Long:  `Parses orbit.yaml, builds the DAG, and executes the tasks concurrently.`,
 	Run: func(cmd *cobra.Command, args []string) {
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
+		ctx, sig := watchSignals()
 
 		var rep runner.Reporter = &runner.TextReporter{}
 		if quiet {
@@ -72,10 +68,33 @@ var runCmd = &cobra.Command{
 			os.Exit(2) // Exit 2 for DAG Error
 		}
 
-		// 4. Execute Tiers
-		if err := runner.ExecuteTiers(ctx, tiers, changedFiles, forceAll, baseRef, rep, 10*time.Minute, 5*time.Second); err != nil {
+		// 4. Decide what is relevant
+		if len(changedFiles) == 0 && baseRef == "" && !forceAll {
+			fmt.Println("[!] No staged changes detected — running all tasks as a fallback.")
+			forceAll = true
+		}
+		var skip map[string]bool
+		if !forceAll {
+			if skip, err = runner.Skips(tiers, changedFiles); err != nil {
+				fmt.Printf("[X] Invalid config: %v\n", err)
+				os.Exit(1)
+			}
+		}
+
+		// 5. Execute Tiers
+		err = runner.Execute(ctx, tiers, runner.Options{
+			Skip:     skip,
+			Timeout:  10 * time.Minute,
+			Grace:    5 * time.Second,
+			Force:    sig.force,
+			Reporter: rep,
+		})
+		if err != nil {
 			rep.PipelineFinished(false)
-			if errors.Is(err, runner.ErrTaskTimeout) {
+			switch {
+			case errors.Is(err, runner.ErrInterrupted):
+				os.Exit(sig.exitCode())
+			case errors.Is(err, runner.ErrTaskTimeout):
 				os.Exit(4) // Exit 4 for Timeout
 			}
 			os.Exit(3) // Exit 3 for Task Failure

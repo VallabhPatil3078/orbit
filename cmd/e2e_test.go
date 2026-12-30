@@ -19,7 +19,31 @@ func TestMain(m *testing.M) {
 		Execute()
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	testutil.IsolateGit()
+	bin, err := installOnPath()
+	if err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	os.RemoveAll(bin)
+	os.Exit(code)
+}
+
+// installOnPath puts an executable named orbit on PATH for hooks to find.
+func installOnPath() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	bin, err := os.MkdirTemp("", "orbit-test-bin-")
+	if err != nil {
+		return "", err
+	}
+	script := "#!/bin/sh\nORBIT_TEST_MAIN=1 exec '" + filepath.ToSlash(exe) + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "orbit"), []byte(script), 0o755); err != nil {
+		return "", err
+	}
+	return bin, os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 type result struct {
@@ -58,24 +82,6 @@ func runCommand(t *testing.T, c *exec.Cmd) result {
 	return result{c.ProcessState.ExitCode(), stdout.String(), stderr.String()}
 }
 
-// installOnPath puts an executable named orbit on PATH for hooks to find.
-func installOnPath(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("needs a POSIX wrapper script")
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	script := "#!/bin/sh\nORBIT_TEST_MAIN=1 exec '" + exe + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "orbit"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-}
-
 func TestExitCodes(t *testing.T) {
 	tests := []struct {
 		name, config string
@@ -89,6 +95,7 @@ func TestExitCodes(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			dir := testutil.NewRepo(t)
 			testutil.Write(t, dir, "orbit.yaml", tc.config)
 			if got := orbit(t, dir, "run"); got.code != tc.want {
@@ -99,7 +106,10 @@ func TestExitCodes(t *testing.T) {
 }
 
 func TestHookBlocksCommit(t *testing.T) {
-	installOnPath(t)
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the orbit stand-in on PATH is a shell script")
+	}
 	dir := testutil.NewRepo(t)
 	if got := orbit(t, dir, "init"); got.code != 0 {
 		t.Fatalf("init: %+v", got)

@@ -1,19 +1,14 @@
+// Package runner executes tiers of tasks and supervises their processes.
 package runner
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"os/exec"
-	"runtime"
 	"sync"
 	"time"
 
 	"github.com/VallabhPatil3078/orbit/pkg/graph"
-	"github.com/bmatcuk/doublestar/v4"
 )
 
 type TaskStatus string
@@ -24,245 +19,105 @@ const (
 	StatusSkipped TaskStatus = "Skipped"
 )
 
-var ErrTaskTimeout = fmt.Errorf("one or more tasks timed out")
+var (
+	// ErrTaskTimeout means at least one task exceeded its time limit.
+	ErrTaskTimeout = errors.New("one or more tasks timed out")
+	// ErrInterrupted means the run was cancelled before it completed.
+	ErrInterrupted = errors.New("interrupted")
+)
 
+// TaskResult describes how one task ended.
 type TaskResult struct {
-	Node   *graph.Node
-	Output string
-	Error  error
-	CtxErr error
-	Status TaskStatus
+	Node     *graph.Node
+	Status   TaskStatus
+	Output   string
+	Reason   string // why the task failed, for people
+	Err      error  // ErrTaskTimeout, ErrInterrupted or the process error
+	Duration time.Duration
 }
 
-func ExecuteTiers(ctx context.Context, tiers [][]*graph.Node, changedFiles []string, forceAll bool, baseRef string, rep Reporter, taskTimeout time.Duration, taskGracePeriod time.Duration) error {
-	skipStates := make(map[string]bool)
+// Options configures Execute.
+type Options struct {
+	// Skip names the tasks that must not run; see Skips.
+	Skip map[string]bool
+	// Timeout applies to tasks that set none of their own.
+	Timeout time.Duration
+	// Grace is how long a task may take to stop before it is killed.
+	Grace time.Duration
+	// Force, once closed, cuts short any remaining grace period.
+	Force    <-chan struct{}
+	Reporter Reporter
+}
 
-	matchCache := make(map[string]bool)
-	var cacheMu sync.RWMutex
-	checkMatch := func(pattern, file string) (bool, error) {
-		key := pattern + "|" + file
-		cacheMu.RLock()
-		match, ok := matchCache[key]
-		cacheMu.RUnlock()
-		if ok {
-			return match, nil
-		}
-		match, err := doublestar.Match(pattern, file)
-		if err == nil {
-			cacheMu.Lock()
-			matchCache[key] = match
-			cacheMu.Unlock()
-		}
-		return match, err
-	}
-
-	if len(changedFiles) == 0 && baseRef == "" && !forceAll {
-		fmt.Println("[!] No staged changes detected — running all tasks as a fallback.")
-		forceAll = true
-	}
-
+// Execute runs each tier's tasks in parallel, one tier after another, and
+// stops after the first tier in which a task fails. Cancelling ctx stops
+// running tasks and yields ErrInterrupted.
+func Execute(ctx context.Context, tiers [][]*graph.Node, opts Options) error {
 	for i, tier := range tiers {
-		if rep != nil {
-			var taskNames []string
-			for _, node := range tier {
-				taskNames = append(taskNames, node.Name)
-			}
-			rep.TierStarted(i, taskNames)
+		if ctx.Err() != nil {
+			return ErrInterrupted
 		}
 
-		var wg sync.WaitGroup
-		results := make(chan TaskResult, len(tier))
+		names := make([]string, len(tier))
+		for j, n := range tier {
+			names[j] = n.Name
+		}
+		opts.Reporter.TierStarted(i, names)
 
-		for _, node := range tier {
-			if rep != nil {
-				rep.TaskStarted(node.Name)
+		results := make([]TaskResult, len(tier))
+		var wg sync.WaitGroup
+		for j, n := range tier {
+			opts.Reporter.TaskStarted(n.Name)
+			if opts.Skip[n.Name] {
+				results[j] = TaskResult{Node: n, Status: StatusSkipped}
+				continue
 			}
 			wg.Add(1)
-			go func(n *graph.Node) {
+			go func() {
 				defer wg.Done()
-
-				shouldSkip := false
-				if !forceAll {
-					hasOwnFilters := len(n.TriggerPaths) > 0 || len(n.IgnorePaths) > 0
-
-					if hasOwnFilters {
-						shouldSkip = true
-						for _, file := range changedFiles {
-							ignored := false
-							for _, ignoreGlob := range n.IgnorePaths {
-								match, err := checkMatch(ignoreGlob, file)
-								if err != nil {
-									fmt.Printf("[!] Warning: invalid ignore path pattern %q: %v\n", ignoreGlob, err)
-								}
-								if match {
-									ignored = true
-									break
-								}
-							}
-							if ignored {
-								continue
-							}
-
-							if len(n.TriggerPaths) == 0 {
-								shouldSkip = false
-								break
-							}
-
-							for _, triggerGlob := range n.TriggerPaths {
-								match, err := checkMatch(triggerGlob, file)
-								if err != nil {
-									fmt.Printf("[!] Warning: invalid trigger path pattern %q: %v\n", triggerGlob, err)
-								}
-								if match {
-									shouldSkip = false
-									break
-								}
-							}
-							if !shouldSkip {
-								break
-							}
-						}
-					} else {
-						if len(n.DependsOn) > 0 {
-							allSkipped := true
-							for _, dep := range n.DependsOn {
-								if !skipStates[dep] {
-									allSkipped = false
-									break
-								}
-							}
-							shouldSkip = allSkipped
-						}
-					}
-				}
-
-				if shouldSkip {
-					results <- TaskResult{Node: n, Status: StatusSkipped}
-					return
-				}
-
-				timeout := taskTimeout
-				if n.Timeout > 0 {
-					timeout = n.Timeout
-				}
-				taskCtx, cancel := context.WithTimeout(ctx, timeout)
-				defer cancel()
-
-				var cmd *exec.Cmd
-				if runtime.GOOS == "windows" {
-					cmd = exec.Command("cmd", "/C", n.Command)
-				} else {
-					cmd = exec.Command("sh", "-c", n.Command)
-				}
-				if n.WorkingDir != "" {
-					cmd.Dir = n.WorkingDir
-				}
-
-				var outBuf bytes.Buffer
-				var outMu sync.Mutex
-				pr, pw := io.Pipe()
-				cmd.Stdout = pw
-				cmd.Stderr = pw
-
-				go func() {
-					scanner := bufio.NewScanner(pr)
-					for scanner.Scan() {
-						line := scanner.Text()
-						outMu.Lock()
-						outBuf.WriteString(line + "\n")
-						outMu.Unlock()
-						// Write to stdout with prefix
-						fmt.Printf("[%s] %s\n", n.Name, line)
-					}
-				}()
-
-				pt := NewProcessTree(cmd)
-				err := pt.Start()
-
-				var waitErr error
-				if err == nil {
-					done := make(chan struct{})
-					go func() {
-						select {
-						case <-taskCtx.Done():
-							pt.Kill(taskGracePeriod)
-						case <-done:
-						}
-					}()
-
-					waitErr = pt.Wait()
-					_ = pw.Close() // Ensure the scanner goroutine finishes
-					close(done)
-				} else {
-					_ = pw.Close()
-					waitErr = err
-				}
-
-				status, ctxErr := DetermineTaskStatus(waitErr, taskCtx.Err())
-				outMu.Lock()
-				finalOut := outBuf.String()
-				outMu.Unlock()
-				results <- TaskResult{Node: n, Output: finalOut, Error: waitErr, CtxErr: ctxErr, Status: status}
-			}(node)
+				results[j] = runTask(ctx, n, opts)
+			}()
 		}
-
 		wg.Wait()
-		close(results)
 
-		resMap := make(map[string]TaskResult)
-		for res := range results {
-			resMap[res.Node.Name] = res
-		}
-
-		var tierErrors []error
-		hasTimeout := false
-		for _, node := range tier {
-			res := resMap[node.Name]
-			switch res.Status {
-			case StatusSkipped:
-				skipStates[res.Node.Name] = true
-				if rep != nil {
-					rep.TaskSkipped(res.Node.Name, "no relevant files changed")
-				}
-			case StatusFailed:
-				skipStates[res.Node.Name] = false
-				if rep != nil {
-					rep.TaskFailed(res.Node.Name, res.Output)
-				}
-				if errors.Is(res.CtxErr, context.DeadlineExceeded) {
-					hasTimeout = true
-					tierErrors = append(tierErrors, fmt.Errorf("task %s timed out", res.Node.Name))
-				} else {
-					tierErrors = append(tierErrors, fmt.Errorf("task %s failed", res.Node.Name))
-				}
-			default:
-				skipStates[res.Node.Name] = false
-				if rep != nil {
-					rep.TaskSucceeded(res.Node.Name)
-				}
+		if err := reportTier(i, results, opts.Reporter); err != nil {
+			if ctx.Err() != nil {
+				return ErrInterrupted
 			}
+			return err
 		}
-
-		if len(tierErrors) > 0 {
-			if hasTimeout {
-				return ErrTaskTimeout
-			}
-			if len(tierErrors) == 1 {
-				return tierErrors[0]
-			}
-			return fmt.Errorf("%d tasks failed in tier %d", len(tierErrors), i)
-		}
+	}
+	// A signal that lands while the last tasks finish still counts: whoever
+	// sent it does not expect the commit to go ahead.
+	if ctx.Err() != nil {
+		return ErrInterrupted
 	}
 	return nil
 }
 
-// DetermineTaskStatus evaluates the exit error and context error to determine the final task status.
-// It explicitly handles the race condition where a process exits normally exactly as the timeout hits.
-func DetermineTaskStatus(waitErr error, ctxErr error) (TaskStatus, error) {
-	if waitErr == nil {
-		// If the process completed successfully, ignore any context errors.
-		// This prevents a race condition where the process exits normally exactly as the timeout hits.
-		return StatusSuccess, nil
+func reportTier(tier int, results []TaskResult, rep Reporter) error {
+	var failed []string
+	timedOut := false
+	for _, res := range results {
+		name := res.Node.Name
+		switch res.Status {
+		case StatusSkipped:
+			rep.TaskSkipped(name, "no relevant files changed")
+		case StatusFailed:
+			rep.TaskFailed(name, res.Reason, res.Output)
+			failed = append(failed, name)
+			timedOut = timedOut || errors.Is(res.Err, ErrTaskTimeout)
+		default:
+			rep.TaskSucceeded(name)
+		}
 	}
-	return StatusFailed, ctxErr
+	switch {
+	case timedOut:
+		return ErrTaskTimeout
+	case len(failed) == 1:
+		return fmt.Errorf("task %s failed", failed[0])
+	case len(failed) > 1:
+		return fmt.Errorf("%d tasks failed in tier %d", len(failed), tier)
+	}
+	return nil
 }

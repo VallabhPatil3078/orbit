@@ -34,7 +34,7 @@ type Reporter interface {
 	TaskStarted(task string)
 	TaskSkipped(task string, reason string)
 	TaskSucceeded(task string)
-	TaskFailed(task string, output string)
+	TaskFailed(task, reason, output string)
 	PipelineFinished(success bool)
 }
 
@@ -61,8 +61,8 @@ func (r *TextReporter) TaskSucceeded(task string) {
 	fmt.Printf("  %s %s (completed)\n", iconSuccess, task)
 }
 
-func (r *TextReporter) TaskFailed(task string, output string) {
-	fmt.Printf("\n  %s %s (failed):\n%s\n", iconFail, task, output)
+func (r *TextReporter) TaskFailed(task, reason, output string) {
+	fmt.Printf("\n  %s %s (failed: %s)\n%s\n", iconFail, task, reason, output)
 }
 
 func (r *TextReporter) PipelineFinished(success bool) {
@@ -84,8 +84,8 @@ func (r *QuietReporter) TaskStarted(task string)                       {}
 func (r *QuietReporter) TaskSkipped(task string, reason string)        {}
 func (r *QuietReporter) TaskSucceeded(task string)                     {}
 
-func (r *QuietReporter) TaskFailed(task string, output string) {
-	fmt.Printf("\n  %s %s (failed):\n%s\n", iconFail, task, output)
+func (r *QuietReporter) TaskFailed(task, reason, output string) {
+	fmt.Printf("\n  %s %s (failed: %s)\n%s\n", iconFail, task, reason, output)
 }
 
 func (r *QuietReporter) PipelineFinished(success bool) {

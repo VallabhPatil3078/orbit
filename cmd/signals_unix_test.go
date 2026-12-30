@@ -89,3 +89,46 @@ func TestIgnoredHangupStaysIgnored(t *testing.T) {
 		t.Errorf("exit %d: a run under nohup must survive a hangup", code)
 	}
 }
+
+// Even without a chance to clean up, a run must leave the repository alone.
+func TestStaged_StoppedMidTask(t *testing.T) {
+	t.Parallel()
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGKILL} {
+		t.Run(sig.String(), func(t *testing.T) {
+			t.Parallel()
+			started := filepath.Join(t.TempDir(), "pid")
+			dir := stagedRepo(t, "run_against: staged\ntasks: {a: {command: 'echo $$ > "+started+".tmp; mv "+started+".tmp "+started+"; sleep 30'}}")
+			stageThenEdit(t, dir, "src/f", "staged", "disk")
+			before := fingerprint(t, dir)
+			tmp := t.TempDir()
+			c := orbitCommand(t, dir, "run")
+			c.Env = append(c.Env, "TMPDIR="+tmp)
+			if err := c.Start(); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				if _, err := os.Stat(started); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					c.Process.Kill()
+					t.Fatal("task did not start")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			c.Process.Signal(sig)
+			c.Wait()
+			b, _ := os.ReadFile(started)
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+				defer syscall.Kill(-pid, syscall.SIGKILL) // SIGKILL orphans the task
+			}
+			if after := fingerprint(t, dir); after != before {
+				t.Errorf("the repository changed:\n%s\n---\n%s", before, after)
+			}
+			if left, _ := os.ReadDir(tmp); sig == syscall.SIGINT && len(left) > 0 {
+				t.Errorf("left behind: %v", left)
+			}
+		})
+	}
+}

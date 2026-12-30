@@ -49,7 +49,8 @@ func Open(dir string) (*Repo, error) {
 // git runs a command from the top level, which is also what relative paths
 // in variables such as GIT_INDEX_FILE are relative to.
 func (r *Repo) git(args ...string) ([]byte, error) {
-	return git(r.Root, nil, args...)
+	// Without optional locks, commands such as diff leave the index alone.
+	return git(r.Root, append(os.Environ(), "GIT_OPTIONAL_LOCKS=0"), args...)
 }
 
 // git runs git in dir. A nil env inherits Orbit's own.
@@ -60,10 +61,17 @@ func git(dir string, env []string, args ...string) ([]byte, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return nil, fmt.Errorf("git %s: %w: %s", args[0], err, msg)
+		name := args[0]
+		for _, arg := range args {
+			if !strings.HasPrefix(arg, "-") {
+				name = arg
+				break
+			}
 		}
-		return nil, fmt.Errorf("git %s: %w", args[0], err)
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return nil, fmt.Errorf("git %s: %w: %s", name, err, msg)
+		}
+		return nil, fmt.Errorf("git %s: %w", name, err)
 	}
 	return stdout.Bytes(), nil
 }

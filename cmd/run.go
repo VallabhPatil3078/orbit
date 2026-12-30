@@ -3,8 +3,6 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/VallabhPatil3078/orbit/pkg/config"
@@ -23,7 +21,9 @@ type runOptions struct {
 	all   bool
 	base  string
 	quiet bool
-	tasks []string // empty means all
+	// against overrides run_against if not empty.
+	against string
+	tasks   []string // empty means all
 }
 
 func newRunCmd() *cobra.Command {
@@ -39,17 +39,26 @@ runs exactly those and everything they depend on, whatever has changed.`,
 			if len(args) > 0 && opts.base != "" {
 				return errors.New("--base chooses tasks by their files and cannot be combined with task names")
 			}
+			if opts.against != "" {
+				if err := config.CheckRunAgainst(opts.against); err != nil {
+					return fmt.Errorf("--against: %w", err)
+				}
+				if opts.base != "" && opts.against == config.Staged {
+					return errors.New("--base compares the working tree and cannot be combined with --against staged")
+				}
+			}
 			opts.tasks = args
 			return run(opts)
 		},
 	}
 	c.Flags().BoolVar(&opts.all, "all", false, "Force run all tasks regardless of path filters")
 	c.Flags().StringVar(&opts.base, "base", "", "Run tasks for files changed since branching off this ref (e.g. main) instead of staged files")
+	c.Flags().StringVar(&opts.against, "against", "", "Check 'staged' content or the 'working_tree', overriding run_against")
 	c.Flags().BoolVarP(&opts.quiet, "quiet", "q", false, "Print only failed tasks and the final status")
 	return c
 }
 
-func run(opts runOptions) (err error) {
+func run(opts runOptions) error {
 	start := time.Now()
 	ctx, sig := watchSignals()
 
@@ -59,13 +68,16 @@ func run(opts runOptions) (err error) {
 	} else if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(configPath)
+	data, staged, err := chooseConfig(repo, repoErr, configPath, opts)
 	if err != nil {
 		return err
 	}
 	p, err := loadPipeline(data)
 	if err != nil {
 		return err
+	}
+	if u, ok := p.cfg.MisspelledMode(); ok {
+		return fmt.Errorf("%s: %s", config.FileName, u)
 	}
 	for _, u := range p.cfg.Unknown {
 		warn("%s: %s", config.FileName, u)
@@ -83,36 +95,33 @@ func run(opts runOptions) (err error) {
 	}
 	rep.PipelineStarted()
 
-	files, skip, err := selectWork(repo, repoErr, p, opts)
+	files, skip, err := selectWork(repo, repoErr, p, staged, opts)
 	if err != nil {
 		return err
 	}
 
-	tmp, err := os.MkdirTemp("", "orbit-run-")
+	ws, err := prepare(repo, configPath, p, staged, skip, files)
+	defer ws.remove()
 	if err != nil {
+		if ctx.Err() != nil {
+			return &exitError{code: sig.exitCode()}
+		}
 		return err
-	}
-	defer func() {
-		if err := os.RemoveAll(tmp); err != nil {
-			warn("could not remove temporary files: %v", err)
-		}
-	}()
-	var taskEnv map[string][]string
-	if repo != nil {
-		if taskEnv, err = runner.WriteFileLists(tmp, repo.Root, p.tiers, skip, files); err != nil {
-			return err
-		}
 	}
 
 	err = runner.Execute(ctx, p.tiers, runner.Options{
-		Dir:      filepath.Dir(configPath),
+		Dir:      ws.dir,
 		Skip:     skip,
 		Timeout:  defaultTimeout,
 		Grace:    gracePeriod,
 		Force:    sig.force,
-		TaskEnv:  taskEnv,
+		Env:      ws.env,
+		TaskEnv:  ws.taskEnv,
 		Reporter: rep,
 	})
+	if err != nil && ctx.Err() == nil && staged {
+		hintUnlinked(repo, p.cfg)
+	}
 	rep.PipelineFinished(err == nil, time.Since(start))
 	switch {
 	case err == nil:
@@ -128,7 +137,7 @@ func run(opts runOptions) (err error) {
 
 // selectWork decides which files a run is about and which tasks have nothing
 // to do with them. When everything is to run, the files are all tracked ones.
-func selectWork(repo *git.Repo, repoErr error, p *pipeline, opts runOptions) (files []string, skip map[string]bool, err error) {
+func selectWork(repo *git.Repo, repoErr error, p *pipeline, staged bool, opts runOptions) (files []string, skip map[string]bool, err error) {
 	everything := opts.all || len(opts.tasks) > 0
 	if repo == nil {
 		if everything {
@@ -143,6 +152,9 @@ func selectWork(repo *git.Repo, repoErr error, p *pipeline, opts runOptions) (fi
 		}
 		if len(files) > 0 || opts.base != "" {
 			skip, err = runner.Skips(p.tiers, files)
+			if err == nil && opts.base == "" && !staged {
+				warnUnstaged(repo, p, skip, files)
+			}
 			return files, skip, err
 		}
 		warn("No staged changes detected — running all tasks as a fallback.")

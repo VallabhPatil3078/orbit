@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -19,9 +20,21 @@ type TaskConfig struct {
 	Timeout      string   `yaml:"timeout"`
 }
 
+// Values of OrbitConfig.RunAgainst.
+const (
+	WorkingTree = "working_tree" // files as they are on disk; the default
+	Staged      = "staged"       // a separate copy of what is being committed
+)
+
 type OrbitConfig struct {
-	Version int                   `yaml:"version"`
-	Tasks   map[string]TaskConfig `yaml:"tasks"`
+	Version int `yaml:"version"`
+	// RunAgainst selects the files that tasks see.
+	RunAgainst string `yaml:"run_against"`
+	// LinkPaths are untracked paths, relative to the top of the repository,
+	// to make available when running against staged files.
+	LinkPaths []string `yaml:"link_paths"`
+
+	Tasks map[string]TaskConfig `yaml:"tasks"`
 
 	// Unknown lists unrecognised keys. They are not errors here because a
 	// newer Orbit may have added them within the same schema version.
@@ -57,6 +70,18 @@ func Parse(data []byte) (*OrbitConfig, error) {
 	}
 
 	cfg.Unknown = findUnknownKeys(&doc)
+	if cfg.RunAgainst == "" {
+		cfg.RunAgainst = WorkingTree
+	}
+	if err := CheckRunAgainst(cfg.RunAgainst); err != nil {
+		return nil, fmt.Errorf("run_against: %w", err)
+	}
+	for _, path := range cfg.LinkPaths {
+		clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(path)))
+		if !filepath.IsLocal(filepath.FromSlash(path)) || clean == "." || clean == ".git" || strings.HasPrefix(clean, ".git/") {
+			return nil, fmt.Errorf("link_paths: %q must be a relative path inside the repository", path)
+		}
+	}
 	if len(cfg.Tasks) == 0 {
 		return nil, fmt.Errorf("no tasks defined in %s%s", FileName, unknownIn(cfg.Unknown, ""))
 	}
@@ -69,6 +94,26 @@ func Parse(data []byte) (*OrbitConfig, error) {
 		}
 	}
 	return &cfg, nil
+}
+
+// CheckRunAgainst rejects values that RunAgainst cannot have.
+func CheckRunAgainst(value string) error {
+	if value != WorkingTree && value != Staged {
+		return fmt.Errorf("%q is not one of %s, %s", value, Staged, WorkingTree)
+	}
+	return nil
+}
+
+// MisspelledMode returns an unknown key that was probably meant to control
+// what tasks run against. Ignoring one would silently weaken the check, so
+// unlike other unknown keys it must not be passed over.
+func (c *OrbitConfig) MisspelledMode() (UnknownKey, bool) {
+	for _, u := range c.Unknown {
+		if u.Task == "" && (u.Suggestion == "run_against" || u.Suggestion == "link_paths") {
+			return u, true
+		}
+	}
+	return UnknownKey{}, false
 }
 
 // unknownIn describes the unknown keys of one task, or of the top level, since

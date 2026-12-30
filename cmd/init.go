@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,6 +17,13 @@ import (
 
 const configTemplate = `# Orbit configuration file — full docs: https://github.com/VallabhPatil3078/orbit#readme
 version: 1
+
+# Check exactly what is being committed, in a temporary copy, instead of the
+# files on disk. Tasks that modify files need "working_tree" instead.
+run_against: staged
+
+# Untracked paths that tasks need, such as installed dependencies.
+link_paths: []
 
 tasks:
   # Tasks with no dependencies run first, in parallel.
@@ -81,7 +89,18 @@ func initialize(force bool) error {
 		dir = repo.Root
 	}
 
-	if err := writeConfig(filepath.Join(dir, config.FileName), force); err != nil {
+	template := configTemplate
+	if repoErr == nil {
+		// Without these, the first real lint or test would not find its tools.
+		if deps, err := repo.DependencyDirs(); err == nil && len(deps) > 0 {
+			quoted, err := json.Marshal(deps) // a JSON list is also a YAML one
+			if err != nil {
+				return err
+			}
+			template = strings.Replace(template, "link_paths: []", "link_paths: "+string(quoted), 1)
+		}
+	}
+	if err := writeConfig(filepath.Join(dir, config.FileName), template, force); err != nil {
 		return err
 	}
 	if repoErr != nil {
@@ -94,7 +113,7 @@ func initialize(force bool) error {
 	return nil
 }
 
-func writeConfig(path string, force bool) error {
+func writeConfig(path, content string, force bool) error {
 	_, err := os.Lstat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -108,7 +127,7 @@ func writeConfig(path string, force bool) error {
 			return err
 		}
 	}
-	if err := replaceFile(path, configTemplate, 0o644); err != nil {
+	if err := replaceFile(path, content, 0o644); err != nil {
 		return err
 	}
 	fmt.Println("[V] Created orbit.yaml")

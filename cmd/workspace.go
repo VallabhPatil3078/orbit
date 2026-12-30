@@ -7,7 +7,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -166,9 +165,6 @@ func (ws *workspace) export(repo *git.Repo, p *pipeline, dir string) error {
 	for _, link := range p.cfg.LinkPaths {
 		ok, err := ws.snapshot.Link(link)
 		if err != nil {
-			if runtime.GOOS == "windows" {
-				err = fmt.Errorf("%w (creating links on Windows needs Developer Mode or administrator rights)", err)
-			}
 			return fmt.Errorf("link_paths: %w", err)
 		}
 		if !ok {

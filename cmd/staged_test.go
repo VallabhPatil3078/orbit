@@ -17,14 +17,11 @@ import (
 // fails if src/f, or the file named by the list, does not say good.
 const stagedConfig = `run_against: staged
 tasks:
-  check: {command: grep -q good src/f}
+  check: {command: tasktool contains good src/f}
 `
 
 func stagedRepo(t *testing.T, cfg string) string {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("uses POSIX tools and symlinks")
-	}
 	dir := testutil.NewRepo(t)
 	testutil.Write(t, dir, "orbit.yaml", cfg)
 	testutil.Write(t, dir, "src/f", "base good\n")
@@ -75,7 +72,7 @@ func orbitIn(t *testing.T, dir string, args ...string) result {
 	before := fingerprint(t, dir)
 	tmp := t.TempDir()
 	c := orbitCommand(t, dir, args...)
-	c.Env = append(c.Env, "TMPDIR="+tmp)
+	c.Env = append(c.Env, "TMPDIR="+tmp, "TMP="+tmp, "TEMP="+tmp)
 	got := runCommand(t, c)
 	if after := fingerprint(t, dir); after != before {
 		t.Errorf("the run changed the repository:\n--- before\n%s\n--- after\n%s", before, after)
@@ -88,7 +85,7 @@ func orbitIn(t *testing.T, dir string, args ...string) result {
 
 func TestStaged_ChecksStagedContent(t *testing.T) {
 	t.Parallel()
-	const listed = "tasks: {check: {command: xargs -0 grep -q good < \"$ORBIT_FILES0\", trigger_paths: ['src/**']}}\n"
+	const listed = "tasks: {check: {command: tasktool listed good, trigger_paths: ['src/**']}}\n"
 	for _, tc := range []struct {
 		name, cfg, staged, disk string
 		want                    int
@@ -201,9 +198,9 @@ func TestStaged_TasksCannotReachTheRepository(t *testing.T) {
 	t.Parallel()
 	dir := stagedRepo(t, `run_against: staged
 tasks:
-  scratch: {command: "d=$(mktemp -d) && cd $d && git init -q && echo x > leaked && git add leaked"}
-  outside: {command: "! git rev-parse --show-toplevel"}
-  root: {command: "test -d \"$ORBIT_REPO_ROOT/.git\" -o -f \"$ORBIT_REPO_ROOT/.git\""}
+  scratch: {command: tasktool scratch-repo}
+  outside: {command: tasktool outside-git}
+  root: {command: tasktool repo-root}
 `)
 	wt := filepath.Join(t.TempDir(), "wt")
 	testutil.Git(t, dir, "worktree", "add", "-q", wt)
@@ -228,26 +225,27 @@ tasks:
 
 func TestStaged_SnapshotContents(t *testing.T) {
 	t.Parallel()
-	dir := stagedRepo(t, `run_against: staged
+	cfg := `run_against: staged
 tasks:
-  check:
-    command: |
-      set -ex
-      test ! -e announced
-      test ! -e untracked
-      test ! -e src/removed
-      test -L link && test "$(readlink link)" = src/f
-      test -x script
-      test "$(tail -c 2 crlf | od -An -tx1 | tr -d ' ')" = 0d0a
-      test "$(cat 'odd é name')" = staged
-`)
+  absent: {command: tasktool absent announced untracked src/removed}
+  attributes: {command: tasktool crlf crlf}
+  name: {command: 'tasktool contains staged "odd é name"'}
+`
+	posix := runtime.GOOS != "windows"
+	if posix {
+		cfg += `  modes: {command: 'test -L link && test "$(readlink link)" = src/f && test -x script'}
+`
+	}
+	dir := stagedRepo(t, cfg)
 	testutil.Write(t, dir, "src/removed", "x")
 	testutil.Git(t, dir, "add", ".")
 	testutil.Git(t, dir, "commit", "-qm", "x")
 	testutil.Git(t, dir, "rm", "-q", "src/removed")
-	os.Symlink("src/f", filepath.Join(dir, "link"))
-	testutil.Write(t, dir, "script", "#!/bin/sh\n")
-	os.Chmod(filepath.Join(dir, "script"), 0o755)
+	if posix {
+		os.Symlink("src/f", filepath.Join(dir, "link"))
+		testutil.Write(t, dir, "script", "#!/bin/sh\n")
+		os.Chmod(filepath.Join(dir, "script"), 0o755)
+	}
 	testutil.Write(t, dir, ".gitattributes", "crlf text eol=crlf\n")
 	testutil.Write(t, dir, "crlf", "line\n")
 	testutil.Git(t, dir, "add", ".")
@@ -264,7 +262,7 @@ tasks:
 func TestStaged_ConfigInSubdirectory(t *testing.T) {
 	t.Parallel()
 	dir := stagedRepo(t, "tasks: {top: {command: exit 9}}")
-	testutil.Write(t, dir, "app/orbit.yaml", "run_against: staged\ntasks: {a: {command: grep -q good g, working_dir: sub}}")
+	testutil.Write(t, dir, "app/orbit.yaml", "run_against: staged\ntasks: {a: {command: tasktool contains good g, working_dir: sub}}")
 	stageThenEdit(t, dir, "app/sub/g", "good", "bad")
 	testutil.Git(t, dir, "add", "app/orbit.yaml")
 	if got := orbitIn(t, filepath.Join(dir, "app", "sub"), "run"); got.code != 0 {
@@ -317,7 +315,7 @@ func TestStaged_LinkPaths(t *testing.T) {
 	t.Parallel()
 	dir := stagedRepo(t, `run_against: staged
 link_paths: [node_modules, web/node_modules, absent]
-tasks: {check: {command: "test -f node_modules/tool && test -f web/node_modules/tool"}}
+tasks: {check: {command: tasktool exists node_modules/tool web/node_modules/tool}}
 `)
 	testutil.Write(t, dir, ".gitignore", "node_modules\n")
 	testutil.Write(t, dir, "node_modules/tool", "x")
@@ -337,6 +335,9 @@ func TestStaged_LinkPathsCannotEscapeOrHideFiles(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			if runtime.GOOS == "windows" && tc.link != "src" {
+				t.Skip("git does not check out symlinks there by default")
+			}
 			dir := stagedRepo(t, "run_against: staged\nlink_paths: ["+tc.link+"]\ntasks: {check: {command: exit 0}}\n")
 			testutil.Write(t, dir, ".gitignore", "node_modules\n")
 			testutil.Write(t, dir, "src/node_modules/tool", "x")
@@ -346,6 +347,24 @@ func TestStaged_LinkPathsCannotEscapeOrHideFiles(t *testing.T) {
 				t.Errorf("%+v", got)
 			}
 		})
+	}
+}
+
+// linkWorkspace links a package the way that npm does.
+func linkWorkspace(t *testing.T, source, target string) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		rel, err := filepath.Rel(filepath.Dir(target), source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(rel, target); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if out, err := exec.Command("cmd", "/C", "mklink", "/J", target, source).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v: %s", err, out)
 	}
 }
 
@@ -359,7 +378,7 @@ tasks: {check: {command: exit 0}}
 	testutil.Write(t, dir, "packages/lib/index", "good")
 	testutil.Write(t, dir, ".venv/lib/python3/site-packages/me.pth", filepath.Join(dir, "src")+"\n")
 	os.MkdirAll(filepath.Join(dir, "node_modules", "@me"), 0o755)
-	os.Symlink("../../packages/lib", filepath.Join(dir, "node_modules", "@me", "lib"))
+	linkWorkspace(t, filepath.Join(dir, "packages", "lib"), filepath.Join(dir, "node_modules", "@me", "lib"))
 	testutil.Git(t, dir, "add", ".")
 	if got := orbitIn(t, dir, "run"); strings.Contains(got.stderr, "refers back") {
 		t.Errorf("warned although nothing differs: %s", got.stderr)
@@ -378,6 +397,9 @@ tasks: {check: {command: exit 0}}
 // follow links to files of the user's.
 func TestStaged_CleanupDoesNotFollowLinks(t *testing.T) {
 	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs POSIX modes")
+	}
 	outside := t.TempDir()
 	private := filepath.Join(outside, "private")
 	os.WriteFile(private, []byte("x"), 0o600)
@@ -448,6 +470,14 @@ func TestWorkingTree_WarnsAboutDifferences(t *testing.T) {
 	testutil.Write(t, dir, "elsewhere", "")
 	got := orbitIn(t, dir, "run")
 	if !strings.Contains(got.stderr, "src/f") || !strings.Contains(got.stderr, "src/forgotten") || strings.Contains(got.stderr, "elsewhere") {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestStaged_TimeoutCleansUp(t *testing.T) {
+	t.Parallel()
+	dir := stagedRepo(t, "run_against: staged\ntasks: {a: {command: tasktool sleep, timeout: 1s}}")
+	if got := orbitIn(t, dir, "run"); got.code != 4 {
 		t.Errorf("%+v", got)
 	}
 }

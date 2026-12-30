@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,37 +14,56 @@ import (
 	"github.com/VallabhPatil3078/orbit/internal/testutil"
 )
 
-// TestMain lets the test binary stand in for orbit, so tests can observe real
-// exit codes, signals and git hooks without a separate build step.
+// binDir holds the test binary under other names, and is on PATH. TestMain
+// looks at the name it was started with, so that tests and git hooks can
+// observe real processes without a separate build step.
+var binDir string
+
 func TestMain(m *testing.M) {
-	if os.Getenv("ORBIT_TEST_MAIN") == "1" {
+	name := filepath.Base(os.Args[0])
+	switch strings.TrimSuffix(strings.ToLower(name), ".exe") {
+	case "orbit":
 		Execute("test")
+	case "tasktool":
+		if err := taskTool(os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "tasktool:", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
 	}
+
 	testutil.IsolateGit()
-	bin, err := installOnPath()
-	if err != nil {
+	if err := installTools(); err != nil {
 		panic(err)
 	}
 	code := m.Run()
-	os.RemoveAll(bin)
+	os.RemoveAll(binDir)
 	os.Exit(code)
 }
 
-// installOnPath puts an executable named orbit on PATH for hooks to find.
-func installOnPath() (string, error) {
+func installTools() error {
 	exe, err := os.Executable()
 	if err != nil {
-		return "", err
+		return err
 	}
-	bin, err := os.MkdirTemp("", "orbit-test-bin-")
-	if err != nil {
-		return "", err
+	if binDir, err = os.MkdirTemp("", "orbit-test-bin-"); err != nil {
+		return err
 	}
-	script := "#!/bin/sh\nORBIT_TEST_MAIN=1 exec '" + filepath.ToSlash(exe) + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "orbit"), []byte(script), 0o755); err != nil {
-		return "", err
+	for _, name := range []string{"orbit", "tasktool"} {
+		path := filepath.Join(binDir, name)
+		if runtime.GOOS != "windows" {
+			err = os.Symlink(exe, path)
+		} else {
+			var content []byte
+			if content, err = os.ReadFile(exe); err == nil {
+				err = os.WriteFile(path+".exe", content, 0o755)
+			}
+		}
+		if err != nil {
+			return err
+		}
 	}
-	return bin, os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return os.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 type result struct {
@@ -54,13 +74,9 @@ type result struct {
 // orbitCommand prepares an orbit process that runs in dir.
 func orbitCommand(t *testing.T, dir string, args ...string) *exec.Cmd {
 	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := exec.Command(exe, args...)
+	c := exec.Command(filepath.Join(binDir, "orbit"), args...)
 	c.Dir = dir
-	c.Env = append(os.Environ(), "ORBIT_TEST_MAIN=1")
+	c.Env = os.Environ()
 	return c
 }
 
@@ -115,9 +131,6 @@ func TestExitCodes(t *testing.T) {
 
 func TestHookBlocksCommit(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("the orbit stand-in on PATH is a shell script")
-	}
 	dir := testutil.NewRepo(t)
 	if got := orbit(t, dir, "init"); got.code != 0 {
 		t.Fatalf("init: %+v", got)
@@ -260,13 +273,14 @@ func TestRunNamedTasks(t *testing.T) {
 
 func TestFileLists(t *testing.T) {
 	t.Parallel()
+	unusual := "src/new\nline"
 	if runtime.GOOS == "windows" {
-		t.Skip("uses POSIX tools")
+		unusual = "src/new é line" // no line breaks in names there
 	}
 	dir := testutil.NewRepo(t)
 	testutil.Write(t, dir, "orbit.yaml", `tasks:
   show:
-    command: tr '\0' '|' < "$ORBIT_FILES0" > ../zero; cp "$ORBIT_FILES" ../lines; dirname "$ORBIT_FILES" > ../tmpdir
+    command: tasktool record ..
     working_dir: sub
     trigger_paths: ["src/**"]
     ignore_paths: ["**/*.md"]
@@ -277,34 +291,35 @@ func TestFileLists(t *testing.T) {
 	testutil.Git(t, dir, "add", ".")
 	testutil.Git(t, dir, "commit", "-qm", "x")
 
-	abs := func(names ...string) (s string) {
-		for _, n := range names {
-			s += filepath.Join(dir, n) + "|"
-		}
-		return s
-	}
-	check := func(want string, args ...string) {
+	check := func(names []string, args ...string) {
 		t.Helper()
 		if got := orbit(t, dir, append([]string{"run"}, args...)...); got.code != 0 {
 			t.Fatalf("%+v", got)
 		}
-		if got := read(t, dir, "zero"); got != want {
+		var paths []string
+		for _, name := range names {
+			paths = append(paths, filepath.Join(dir, name))
+		}
+		if got, want := read(t, dir, "zero"), strings.Join(paths, "|"); got != want {
 			t.Errorf("%q: got %q, want %q", args, got, want)
 		}
-		if _, err := os.Stat(strings.TrimSpace(read(t, dir, "tmpdir"))); err == nil {
+		if got, want := strings.TrimSuffix(read(t, dir, "lines"), "\n"), strings.Join(paths, "\n"); got != want {
+			t.Errorf("%q: lines are %q, want %q", args, got, want)
+		}
+		if _, err := os.Stat(read(t, dir, "tmpdir")); err == nil {
 			t.Error("the lists were not cleaned up")
 		}
 	}
 
 	testutil.Git(t, dir, "rm", "-q", "src/gone")
-	check("")
-	for _, name := range []string{"src/a b", "src/new\nline", "src/notes.md", "docs/x"} {
+	check(nil)
+	for _, name := range []string{"src/a b", unusual, "src/notes.md", "docs/x"} {
 		testutil.Write(t, dir, name, "")
 		testutil.Git(t, dir, "add", name)
 	}
-	check(abs("src/a b", "src/new\nline"))
-	check(abs("src/a b", "src/new\nline", "src/old"), "--all")
-	check(abs("src/a b", "src/new\nline", "src/old"), "show")
+	check([]string{"src/a b", unusual})
+	check([]string{"src/a b", unusual, "src/old"}, "--all")
+	check([]string{"src/a b", unusual, "src/old"}, "show")
 }
 
 func TestVersion(t *testing.T) {
@@ -313,5 +328,14 @@ func TestVersion(t *testing.T) {
 		if got := orbit(t, t.TempDir(), arg); got.stdout != "orbit version test\n" {
 			t.Errorf("%s: %+v", arg, got)
 		}
+	}
+}
+
+func TestLongLine(t *testing.T) {
+	t.Parallel()
+	dir := testutil.NewRepo(t)
+	testutil.Write(t, dir, "orbit.yaml", "tasks: {a: {command: tasktool long-line, timeout: 1m}}")
+	if got := orbit(t, dir, "run"); got.code != 0 || strings.Count(got.stdout, "x") < 200_000 {
+		t.Errorf("exit code %d, %d bytes", got.code, len(got.stdout))
 	}
 }

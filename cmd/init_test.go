@@ -129,11 +129,8 @@ func TestInit_OutsideRepository(t *testing.T) {
 // The hook has to take effect wherever a developer may be working.
 func TestInit_GateWorks(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("the orbit stand-in on PATH is a shell script")
-	}
 	origin := testutil.NewRepo(t)
-	testutil.Write(t, origin, "orbit.yaml", "tasks: {a: {command: test ! -e bad}}")
+	testutil.Write(t, origin, "orbit.yaml", "tasks: {a: {command: tasktool absent bad}}")
 	testutil.Git(t, origin, "add", ".")
 	testutil.Git(t, origin, "commit", "-qm", "x")
 

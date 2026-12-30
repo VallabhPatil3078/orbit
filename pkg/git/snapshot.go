@@ -123,7 +123,7 @@ func (s *Snapshot) Link(name string) (bool, error) {
 		}
 	}
 	target = filepath.Join(target, parts[len(parts)-1])
-	if err := os.Symlink(source, target); err != nil {
+	if err := createLink(source, target); err != nil {
 		return false, err
 	}
 	s.links = append(s.links, target)
@@ -152,8 +152,15 @@ func (s *Snapshot) LeadsBack(name string) []string {
 	for _, pattern := range []string{"*", "@*/*"} {
 		matches, _ := filepath.Glob(filepath.Join(escapeGlob(linked), filepath.FromSlash(pattern)))
 		for _, m := range matches {
-			if info, err := os.Lstat(m); err != nil || info.IsDir() || info.Mode().IsRegular() {
+			info, err := os.Lstat(m)
+			if err != nil || info.IsDir() || info.Mode().IsRegular() {
 				continue
+			}
+			// EvalSymlinks leaves junctions, which npm uses on Windows, alone.
+			if info.Mode()&fs.ModeSymlink == 0 {
+				if m, err = os.Readlink(m); err != nil {
+					continue
+				}
 			}
 			if resolved, err := filepath.EvalSymlinks(m); err == nil {
 				add(resolved)

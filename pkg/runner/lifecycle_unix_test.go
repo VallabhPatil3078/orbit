@@ -39,7 +39,7 @@ func TestRunTask_CapturesAllOutputOnFailure(t *testing.T) {
 
 func TestRunTask_TimeoutWithCleanExitIsFailure(t *testing.T) {
 	t.Parallel()
-	res := runOne(t, "trap 'exit 0' TERM; sleep 20 & wait", 200*time.Millisecond, 5*time.Second)
+	res := runOne(t, "trap 'exit 0' TERM; while :; do sleep 0.05; done", 200*time.Millisecond, 5*time.Second)
 	if res.Status != StatusFailed || !errors.Is(res.Err, ErrTaskTimeout) {
 		t.Errorf("got %+v", res)
 	}

@@ -64,7 +64,8 @@ func TestSignals(t *testing.T) {
 	}{
 		{"interrupt", "sleep 30", []syscall.Signal{syscall.SIGINT}, 130, 3 * time.Second},
 		{"hangup", "sleep 30", []syscall.Signal{syscall.SIGHUP}, 129, 3 * time.Second},
-		{"task exits cleanly on TERM", "trap 'exit 0' TERM; sleep 30 & wait", []syscall.Signal{syscall.SIGTERM}, 143, 3 * time.Second},
+		// Short sleeps, because a shell can lose a signal while starting a long one.
+		{"task exits cleanly on TERM", "trap 'exit 0' TERM; while :; do sleep 0.05; done", []syscall.Signal{syscall.SIGTERM}, 143, 3 * time.Second},
 		{"second interrupt skips grace", "trap '' TERM; sleep 30", []syscall.Signal{syscall.SIGINT, syscall.SIGINT}, 130, 3 * time.Second},
 	}
 	for _, tc := range tests {

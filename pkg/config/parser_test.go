@@ -1,7 +1,10 @@
 package config
 
 import (
+	"errors"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -142,5 +145,70 @@ tasks:
 	expectedMsg := "this config requires Orbit schema v2 or later"
 	if !strings.Contains(err.Error(), expectedMsg) {
 		t.Errorf("expected error message to contain %q, got %q", expectedMsg, err.Error())
+	}
+}
+
+func TestParse_UnknownKeys(t *testing.T) {
+	cfg, err := Parse([]byte(`
+x-defaults: &d
+  timeout: 1m
+  ignore_path: ["a"]
+task: {}
+tasks:
+  a:
+    <<: *d
+    command: "true"
+    depend_on: [b]
+  b: &b
+    command: "true"
+    x-note: hi
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, u := range cfg.Unknown {
+		got = append(got, u.String())
+	}
+	want := []string{
+		`line 5: unknown key "task" (did you mean "tasks"?)`,
+		`line 4: task "a": unknown key "ignore_path" (did you mean "ignore_paths"?)`,
+		`line 10: task "a": unknown key "depend_on" (did you mean "depends_on"?)`,
+		`line 13: task "b": unknown key "x-note"`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if cfg.Tasks["a"].Timeout != "1m" {
+		t.Error("merged value was lost")
+	}
+}
+
+func TestParse_TypoExplainsMissingCommand(t *testing.T) {
+	_, err := Parse([]byte("tasks: {a: {comand: x}}"))
+	if err == nil || !strings.Contains(err.Error(), `did you mean "command"?`) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestFind(t *testing.T) {
+	root := t.TempDir()
+	deep := filepath.Join(root, "a", "b")
+	os.MkdirAll(deep, 0o755)
+	if _, err := Find(deep, root); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+	for _, dir := range []string{root, filepath.Join(root, "a")} { // the nearest wins
+		want := filepath.Join(dir, FileName)
+		os.WriteFile(want, nil, 0o644)
+		if got, err := Find(deep, root); err != nil || got != want {
+			t.Errorf("got %q, %v; want %q", got, err, want)
+		}
+	}
+	if _, err := Find(deep, deep); !errors.Is(err, ErrNotFound) {
+		t.Error("the search went above the root")
+	}
+	if _, err := Find(deep, ""); !errors.Is(err, ErrNotFound) {
+		t.Error("the search left the directory although there is no root")
 	}
 }

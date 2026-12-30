@@ -53,6 +53,9 @@ func TestTopologicalSort_Cycle(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected cycle error, got nil")
 	}
+	if want := "taskA -> taskB -> taskA"; !strings.Contains(err.Error(), want) {
+		t.Errorf("error %q does not name the cycle %q", err, want)
+	}
 }
 
 func TestBuildEdges_MissingDependency(t *testing.T) {

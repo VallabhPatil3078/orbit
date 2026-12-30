@@ -15,6 +15,5 @@ func main() {
 		}
 	}
 
-	cmd.SetVersion(version)
-	cmd.Execute()
+	cmd.Execute(version)
 }

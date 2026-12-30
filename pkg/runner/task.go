@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 
 	"github.com/VallabhPatil3078/orbit/pkg/graph"
@@ -28,13 +29,18 @@ func runTask(ctx context.Context, n *graph.Node, opts Options) TaskResult {
 		return res
 	}
 
+	dir := opts.Dir
 	if n.WorkingDir != "" {
+		dir = n.WorkingDir
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(opts.Dir, dir)
+		}
 		// Checked here because the error from starting a process in a missing
 		// directory blames the shell instead.
-		if info, err := os.Stat(n.WorkingDir); err != nil {
+		if info, err := os.Stat(dir); err != nil {
 			return fail(err, fmt.Sprintf("working_dir: %v", err))
 		} else if !info.IsDir() {
-			err := fmt.Errorf("working_dir: %s is not a directory", n.WorkingDir)
+			err := fmt.Errorf("working_dir: %s is not a directory", dir)
 			return fail(err, err.Error())
 		}
 	}
@@ -55,7 +61,7 @@ func runTask(ctx context.Context, n *graph.Node, opts Options) TaskResult {
 	defer pr.Close() //nolint:errcheck // read side; nothing to lose
 
 	cmd := shellCommand(n.Command)
-	cmd.Dir = n.WorkingDir
+	cmd.Dir = dir
 	cmd.Stdout, cmd.Stderr = pw, pw
 
 	tree := NewProcessTree(cmd)

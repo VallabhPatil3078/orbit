@@ -38,6 +38,9 @@ type TaskResult struct {
 
 // Options configures Execute.
 type Options struct {
+	// Dir is where commands run and what a relative working_dir is relative
+	// to. Empty means the current directory.
+	Dir string
 	// Skip names the tasks that must not run; see Skips.
 	Skip map[string]bool
 	// Timeout applies to tasks that set none of their own.

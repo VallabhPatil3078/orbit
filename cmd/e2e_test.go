@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/VallabhPatil3078/orbit/internal/testutil"
@@ -16,8 +17,7 @@ import (
 // exit codes, signals and git hooks without a separate build step.
 func TestMain(m *testing.M) {
 	if os.Getenv("ORBIT_TEST_MAIN") == "1" {
-		Execute()
-		os.Exit(0)
+		Execute("test")
 	}
 	testutil.IsolateGit()
 	bin, err := installOnPath()
@@ -88,6 +88,8 @@ func TestExitCodes(t *testing.T) {
 		want         int
 	}{
 		{"success", "tasks: {a: {command: exit 0}}", 0},
+		{"malformed yaml", "tasks: [", 1},
+		{"invalid pattern", "tasks: {a: {command: exit 0, trigger_paths: ['src/[']}}", 1},
 		{"no tasks", "tasks: {}", 1},
 		{"unknown dependency", "tasks: {a: {command: exit 0, depends_on: [b]}}", 2},
 		{"cycle", "tasks: {a: {command: exit 0, depends_on: [a]}}", 2},
@@ -99,7 +101,13 @@ func TestExitCodes(t *testing.T) {
 			dir := testutil.NewRepo(t)
 			testutil.Write(t, dir, "orbit.yaml", tc.config)
 			if got := orbit(t, dir, "run"); got.code != tc.want {
-				t.Errorf("exit code = %d, want %d\n%s%s", got.code, tc.want, got.stdout, got.stderr)
+				t.Errorf("run: exit code = %d, want %d\n%s%s", got.code, tc.want, got.stdout, got.stderr)
+			}
+			if tc.want == exitTask {
+				return
+			}
+			if got := orbit(t, dir, "validate"); got.code != tc.want {
+				t.Errorf("validate: exit code = %d, want %d\n%s%s", got.code, tc.want, got.stdout, got.stderr)
 			}
 		})
 	}
@@ -126,4 +134,84 @@ func TestHookBlocksCommit(t *testing.T) {
 	testutil.Write(t, dir, "orbit.yaml", "tasks: {a: {command: exit 0}}")
 	testutil.Git(t, dir, "add", ".")
 	testutil.Git(t, dir, "commit", "-qm", "x")
+}
+
+func TestUnknownKeys(t *testing.T) {
+	t.Parallel()
+	dir := testutil.NewRepo(t)
+	testutil.Write(t, dir, "orbit.yaml", "tasks: {a: {command: exit 0, depend_on: [b]}}")
+	const hint = `did you mean "depends_on"?`
+	if got := orbit(t, dir, "validate"); got.code != 1 || !strings.Contains(got.stderr, hint) {
+		t.Errorf("validate: %+v", got)
+	}
+	if got := orbit(t, dir, "run"); got.code != 0 || !strings.Contains(got.stderr, hint) {
+		t.Errorf("run: %+v", got)
+	}
+}
+
+func TestErrorsArePrintedOnce(t *testing.T) {
+	t.Parallel()
+	got := orbit(t, testutil.NewRepo(t), "validate", "--nope")
+	if got.code != 1 || strings.Count(got.stderr+got.stdout, "unknown flag") != 1 {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestRunFromSubdirectory(t *testing.T) {
+	t.Parallel()
+	dir := testutil.NewRepo(t)
+	testutil.Write(t, dir, "orbit.yaml", "tasks:\n  a: {command: echo here > at-root}\n  b: {command: echo here > in-lib, working_dir: lib}")
+	testutil.Write(t, dir, "lib/deep/x", "")
+	if got := orbit(t, filepath.Join(dir, "lib", "deep"), "run"); got.code != 0 {
+		t.Fatalf("%+v", got)
+	}
+	for _, name := range []string{"at-root", "lib/in-lib"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestPathFilters(t *testing.T) {
+	t.Parallel()
+	const cfg = "tasks: {a: {command: exit 9, trigger_paths: ['src/**']}}"
+	tests := []struct {
+		name  string
+		setup func(dir string)
+		args  []string
+		want  int
+	}{
+		{"irrelevant file", func(dir string) { testutil.Write(t, dir, "docs/a", "x") }, nil, 0},
+		{"irrelevant file with --all", func(dir string) { testutil.Write(t, dir, "docs/a", "x") }, []string{"--all"}, 3},
+		{"nothing staged", func(string) {}, nil, 3},
+		{"non-ASCII name", func(dir string) { testutil.Write(t, dir, "src/é.go", "x") }, nil, 3},
+		{"renamed out", func(dir string) { testutil.Git(t, dir, "mv", "src/old", "old") }, nil, 3},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := testutil.NewRepo(t)
+			testutil.Write(t, dir, "orbit.yaml", cfg)
+			testutil.Write(t, dir, "src/old", "content\n")
+			testutil.Git(t, dir, "add", ".")
+			testutil.Git(t, dir, "commit", "-qm", "x")
+			tc.setup(dir)
+			testutil.Git(t, dir, "add", ".")
+			if got := orbit(t, dir, append([]string{"run"}, tc.args...)...); got.code != tc.want {
+				t.Errorf("exit code = %d, want %d\n%s%s", got.code, tc.want, got.stdout, got.stderr)
+			}
+		})
+	}
+}
+
+func TestRunOutsideRepository(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	testutil.Write(t, dir, "orbit.yaml", "tasks: {a: {command: exit 0}}")
+	if got := orbit(t, dir, "run"); got.code != 1 || !strings.Contains(got.stderr, "--all") {
+		t.Errorf("run: %+v", got)
+	}
+	if got := orbit(t, dir, "run", "--all"); got.code != 0 {
+		t.Errorf("run --all: %+v", got)
+	}
 }

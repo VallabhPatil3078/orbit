@@ -1,6 +1,11 @@
 version: 2
 project_name: orbit
 
+# Notes for a release cover everything since the last stable one.
+git:
+  ignore_tags:
+    - "*-rc*"
+
 before:
   hooks:
     - go mod verify

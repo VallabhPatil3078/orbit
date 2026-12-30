@@ -1,93 +1,175 @@
 package cmd
 
 import (
-	"context"
+	"errors"
 	"fmt"
-	"os"
-	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/VallabhPatil3078/orbit/pkg/config"
 	"github.com/VallabhPatil3078/orbit/pkg/git"
-	"github.com/VallabhPatil3078/orbit/pkg/graph"
 	"github.com/VallabhPatil3078/orbit/pkg/runner"
 
 	"github.com/spf13/cobra"
 )
 
-var (
-	forceAll bool
-	baseRef  string
-	quiet    bool
+const (
+	defaultTimeout = 10 * time.Minute
+	gracePeriod    = 5 * time.Second
 )
 
-var runCmd = &cobra.Command{
-	Use:   "run",
-	Short: "Executes the DAG pipeline",
-	Long: `Parses orbit.yaml, builds the DAG, and executes the tasks concurrently.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-
-		var rep runner.Reporter = &runner.TextReporter{}
-		if quiet {
-			rep = &runner.QuietReporter{}
-		}
-		rep.PipelineStarted()
-
-		// 0. Get changed files
-		changedFiles, err := git.GetChangedFiles(baseRef)
-		if err != nil && !forceAll {
-			fmt.Printf("[!] Could not get changed files (run with --all to force): %v\n", err)
-			os.Exit(1)
-		}
-
-		// 1. Parse config
-		cfg, err := config.ParseConfig("orbit.yaml")
-		if err != nil {
-			fmt.Printf("[X] Failed to load orbit.yaml: %v\n", err)
-			os.Exit(1) // Exit 1 for Config Error
-		}
-
-		// 2. Build DAG
-		dag := graph.NewDAG()
-		for name, taskCfg := range cfg.Tasks {
-			if err := dag.AddNode(name, taskCfg.Command, taskCfg.WorkingDir, taskCfg.DependsOn, taskCfg.TriggerPaths, taskCfg.IgnorePaths, taskCfg.Timeout); err != nil {
-				fmt.Printf("[X] Invalid config for task %q: %v\n", name, err)
-				os.Exit(1)
-			}
-		}
-
-		if err := dag.BuildEdges(); err != nil {
-			fmt.Printf("[X] Invalid dependencies: %v\n", err)
-			os.Exit(2) // Exit 2 for DAG Error
-		}
-
-		// 3. Topological Sort
-		tiers, err := dag.TopologicalSort()
-		if err != nil {
-			fmt.Printf("[X] DAG Error: %v\n", err)
-			os.Exit(2) // Exit 2 for DAG Error
-		}
-
-		// 4. Execute Tiers
-		if err := runner.ExecuteTiers(ctx, tiers, changedFiles, forceAll, baseRef, rep, 10*time.Minute, 5*time.Second); err != nil {
-			rep.PipelineFinished(false)
-			if err == runner.ErrTaskTimeout {
-				os.Exit(4) // Exit 4 for Timeout
-			}
-			os.Exit(3) // Exit 3 for Task Failure
-		}
-
-		rep.PipelineFinished(true)
-	},
+type runOptions struct {
+	all   bool
+	base  string
+	quiet bool
+	// against overrides run_against if not empty.
+	against string
+	tasks   []string // empty means all
 }
 
-func init() {
-	runCmd.Flags().BoolVar(&forceAll, "all", false, "Force run all tasks regardless of path filters")
-	runCmd.Flags().StringVar(&baseRef, "base", "", "Base git ref to compare against (e.g. main) for path filters")
-	runCmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Suppress non-essential task output")
-	rootCmd.AddCommand(runCmd)
+func newRunCmd() *cobra.Command {
+	var opts runOptions
+	c := &cobra.Command{
+		Use:   "run [task...]",
+		Short: "Executes the DAG pipeline",
+		Long: `Parses orbit.yaml, builds the DAG, and executes the tasks concurrently.
+
+Without arguments, tasks whose files have not changed are skipped. Naming tasks
+runs exactly those and everything they depend on, whatever has changed.`,
+		RunE: func(_ *cobra.Command, args []string) error {
+			if len(args) > 0 && opts.base != "" {
+				return errors.New("--base chooses tasks by their files and cannot be combined with task names")
+			}
+			if opts.against != "" {
+				if err := config.CheckRunAgainst(opts.against); err != nil {
+					return fmt.Errorf("--against: %w", err)
+				}
+				if opts.base != "" && opts.against == config.Staged {
+					return errors.New("--base compares the working tree and cannot be combined with --against staged")
+				}
+			}
+			opts.tasks = args
+			return run(opts)
+		},
+	}
+	c.Flags().BoolVar(&opts.all, "all", false, "Force run all tasks regardless of path filters")
+	c.Flags().StringVar(&opts.base, "base", "", "Run tasks for files changed since branching off this ref (e.g. main) instead of staged files")
+	c.Flags().StringVar(&opts.against, "against", "", "Check 'staged' content or the 'working_tree', overriding run_against")
+	c.Flags().BoolVarP(&opts.quiet, "quiet", "q", false, "Print only failed tasks and the final status")
+	return c
 }
 
+func run(opts runOptions) error {
+	start := time.Now()
+	ctx, sig := watchSignals()
+
+	repo, configPath, repoErr, err := locate()
+	if errors.Is(err, config.ErrNotFound) {
+		return fmt.Errorf("%w\nIf this is a commit on a branch that does not use Orbit, bypass the hook with: git commit --no-verify", err)
+	} else if err != nil {
+		return err
+	}
+	data, staged, err := chooseConfig(repo, repoErr, configPath, opts)
+	if err != nil {
+		return err
+	}
+	p, err := loadPipeline(data)
+	if err != nil {
+		return err
+	}
+	if u, ok := p.cfg.MisspelledMode(); ok {
+		return fmt.Errorf("%s: %s", config.FileName, u)
+	}
+	for _, u := range p.cfg.Unknown {
+		warn("%s: %s", config.FileName, u)
+	}
+
+	if len(opts.tasks) > 0 {
+		if err := p.only(opts.tasks); err != nil {
+			return err
+		}
+	}
+
+	var rep runner.Reporter = &runner.TextReporter{}
+	if opts.quiet {
+		rep = &runner.QuietReporter{}
+	}
+	rep.PipelineStarted()
+
+	files, skip, err := selectWork(repo, repoErr, p, staged, opts)
+	if err != nil {
+		return err
+	}
+
+	ws, err := prepare(repo, configPath, p, staged, skip, files)
+	defer ws.remove()
+	if err != nil {
+		if ctx.Err() != nil {
+			return &exitError{code: sig.exitCode()}
+		}
+		return err
+	}
+
+	err = runner.Execute(ctx, p.tiers, runner.Options{
+		Dir:      ws.dir,
+		Skip:     skip,
+		Timeout:  defaultTimeout,
+		Grace:    gracePeriod,
+		Force:    sig.force,
+		Env:      ws.env,
+		TaskEnv:  ws.taskEnv,
+		Reporter: rep,
+	})
+	if err != nil && ctx.Err() == nil && staged {
+		hintUnlinked(repo, p.cfg)
+	}
+	rep.PipelineFinished(err == nil, time.Since(start))
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, runner.ErrInterrupted):
+		return &exitError{code: sig.exitCode()}
+	case errors.Is(err, runner.ErrTaskTimeout):
+		return &exitError{code: exitTimeout}
+	default:
+		return &exitError{code: exitTask}
+	}
+}
+
+// selectWork decides which files a run is about and which tasks have nothing
+// to do with them. When everything is to run, the files are all tracked ones.
+func selectWork(repo *git.Repo, repoErr error, p *pipeline, staged bool, opts runOptions) (files []string, skip map[string]bool, err error) {
+	everything := opts.all || len(opts.tasks) > 0
+	if repo == nil {
+		if everything {
+			return nil, nil, nil
+		}
+		return nil, nil, fmt.Errorf("could not get changed files (run with --all to force): %w", repoErr)
+	}
+	if !everything {
+		files, err = changedFiles(repo, opts.base)
+		if err != nil {
+			return nil, nil, fmt.Errorf("could not get changed files (run with --all to force): %w", err)
+		}
+		if len(files) > 0 || opts.base != "" {
+			skip, err = runner.Skips(p.tiers, files)
+			if err == nil && opts.base == "" && !staged {
+				warnUnstaged(repo, p, skip, files)
+			}
+			return files, skip, err
+		}
+		warn("No staged changes detected — running all tasks as a fallback.")
+	}
+	files, err = repo.TrackedFiles()
+	return files, nil, err
+}
+
+func changedFiles(repo *git.Repo, base string) ([]string, error) {
+	if base == "" {
+		return repo.StagedFiles()
+	}
+	files, notice, err := repo.FilesSince(base)
+	if notice != "" {
+		warn("%s", notice)
+	}
+	return files, err
+}

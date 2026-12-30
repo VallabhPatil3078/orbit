@@ -5,6 +5,8 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
+	"time"
 )
 
 var (
@@ -18,80 +20,110 @@ var (
 func init() {
 	if runtime.GOOS == "windows" && os.Getenv("WT_SESSION") == "" {
 		iconSuccess = "[OK]"
-		iconFail    = "[FAIL]"
-		iconStart   = "->"
+		iconFail = "[FAIL]"
+		iconStart = "->"
 		iconFinishSuccess = "==="
-		iconFinishFail    = "[X]"
+		iconFinishFail = "[X]"
 	}
 }
 
-// Reporter handles all CLI output and event logging for the Orbit pipeline.
-// Implementations do not need to be thread-safe; Orbit guarantees that Reporter
-// methods will be called sequentially and never concurrently.
+// Reporter handles all CLI output for a run. Implementations do not need to
+// be thread-safe: methods are never called concurrently.
 type Reporter interface {
 	PipelineStarted()
-	TierStarted(tierIndex int, taskNames []string)
-	TaskStarted(task string)
-	TaskSkipped(task string, reason string)
-	TaskSucceeded(task string)
-	TaskFailed(task string, output string)
-	PipelineFinished(success bool)
+	// TierStarted names the tasks about to run in parallel.
+	TierStarted(tasks []string)
+	// TaskOutput delivers one line of a running task's output.
+	TaskOutput(task, line string)
+	// TaskFinished is called for each task that ran or was skipped, as soon
+	// as its result is known.
+	TaskFinished(res TaskResult)
+	// TasksNotRun names tasks that never started because of an earlier
+	// failure or interruption.
+	TasksNotRun(tasks []string)
+	PipelineFinished(success bool, took time.Duration)
 }
 
-// TextReporter is the default implementation that prints standard text logs.
+// TextReporter streams task output as it is produced.
 type TextReporter struct{}
 
 func (r *TextReporter) PipelineStarted() {
 	fmt.Printf("%s Starting Orbit Pipeline...\n", iconStart)
 }
 
-func (r *TextReporter) TierStarted(tierIndex int, taskNames []string) {
-	fmt.Printf("\n[ Orbit ] Running %s...\n", strings.Join(taskNames, ", "))
+func (r *TextReporter) TierStarted(tasks []string) {
+	fmt.Printf("\n[ Orbit ] Running %s...\n", strings.Join(tasks, ", "))
 }
 
-func (r *TextReporter) TaskStarted(task string) {
-	// TextReporter doesn't print on start, only on completion
+func (r *TextReporter) TaskOutput(task, line string) {
+	fmt.Printf("[%s] %s\n", task, line)
 }
 
-func (r *TextReporter) TaskSkipped(task string, reason string) {
-	fmt.Printf("  - %s (skipped: %s)\n", task, reason)
-}
-
-func (r *TextReporter) TaskSucceeded(task string) {
-	fmt.Printf("  %s %s (completed)\n", iconSuccess, task)
-}
-
-func (r *TextReporter) TaskFailed(task string, output string) {
-	fmt.Printf("\n  %s %s (failed):\n%s\n", iconFail, task, output)
-}
-
-func (r *TextReporter) PipelineFinished(success bool) {
-	if success {
-		fmt.Printf("\n%s Orbit pipeline completed successfully!\n", iconFinishSuccess)
-	} else {
-		fmt.Printf("\n%s Orbit pipeline failed!\n", iconFinishFail)
+func (r *TextReporter) TaskFinished(res TaskResult) {
+	switch res.Status {
+	case StatusSkipped:
+		fmt.Printf("  - %s (skipped: %s)\n", res.Node.Name, res.Reason)
+	case StatusFailed:
+		fmt.Println(failureLine(res))
+	default:
+		fmt.Printf("  %s %s (completed in %s)\n", iconSuccess, res.Node.Name, formatDuration(res.Duration))
 	}
 }
 
-// QuietReporter implements Reporter but suppresses non-essential output (like
-// task start/success), only printing failures and the final pipeline status.
-// This is useful for CI/CD environments.
-type QuietReporter struct{}
-
-func (r *QuietReporter) PipelineStarted()                               {}
-func (r *QuietReporter) TierStarted(tierIndex int, taskNames []string) {}
-func (r *QuietReporter) TaskStarted(task string)                       {}
-func (r *QuietReporter) TaskSkipped(task string, reason string)        {}
-func (r *QuietReporter) TaskSucceeded(task string)                     {}
-
-func (r *QuietReporter) TaskFailed(task string, output string) {
-	fmt.Printf("\n  %s %s (failed):\n%s\n", iconFail, task, output)
+func (r *TextReporter) TasksNotRun(tasks []string) {
+	fmt.Printf("  - not run: %s\n", strings.Join(tasks, ", "))
 }
 
-func (r *QuietReporter) PipelineFinished(success bool) {
+func (r *TextReporter) PipelineFinished(success bool, took time.Duration) {
 	if success {
-		fmt.Printf("\n%s Orbit pipeline completed successfully!\n", iconFinishSuccess)
+		fmt.Printf("\n%s Orbit pipeline completed successfully in %s!\n", iconFinishSuccess, formatDuration(took))
 	} else {
-		fmt.Printf("\n%s Orbit pipeline failed!\n", iconFinishFail)
+		fmt.Printf("\n%s Orbit pipeline failed after %s!\n", iconFinishFail, formatDuration(took))
 	}
+}
+
+// QuietReporter prints only failed tasks, with their output, and the final
+// status. This is useful for CI/CD environments.
+type QuietReporter struct{ text TextReporter }
+
+func (r *QuietReporter) PipelineStarted()          {}
+func (r *QuietReporter) TierStarted([]string)      {}
+func (r *QuietReporter) TaskOutput(string, string) {}
+func (r *QuietReporter) TasksNotRun([]string)      {}
+
+func (r *QuietReporter) TaskFinished(res TaskResult) {
+	if res.Status == StatusFailed {
+		fmt.Printf("%s\n%s", failureLine(res), res.Output)
+	}
+}
+
+func (r *QuietReporter) PipelineFinished(success bool, took time.Duration) {
+	r.text.PipelineFinished(success, took)
+}
+
+func failureLine(res TaskResult) string {
+	return fmt.Sprintf("  %s %s (failed after %s: %s)", iconFail, res.Node.Name, formatDuration(res.Duration), res.Reason)
+}
+
+func formatDuration(d time.Duration) string {
+	switch {
+	case d < time.Second:
+		return d.Round(time.Millisecond).String()
+	case d < time.Minute:
+		return d.Round(100 * time.Millisecond).String()
+	default:
+		return d.Round(time.Second).String()
+	}
+}
+
+// lockedReporter lets parallel tasks share a Reporter.
+type lockedReporter struct {
+	mu  sync.Mutex
+	rep Reporter
+}
+
+func (l *lockedReporter) do(f func(Reporter)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f(l.rep)
 }

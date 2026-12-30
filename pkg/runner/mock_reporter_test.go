@@ -1,9 +1,13 @@
 package runner
 
+import "time"
+
 type MockReporter struct {
 	SkippedTasks   map[string]bool
 	SucceededTasks map[string]bool
 	FailedTasks    map[string]bool
+	NotRun         []string
+	Lines          map[string][]string
 }
 
 func NewMockReporter() *MockReporter {
@@ -11,23 +15,26 @@ func NewMockReporter() *MockReporter {
 		SkippedTasks:   make(map[string]bool),
 		SucceededTasks: make(map[string]bool),
 		FailedTasks:    make(map[string]bool),
+		Lines:          make(map[string][]string),
 	}
 }
 
-func (m *MockReporter) PipelineStarted()                               {}
-func (m *MockReporter) TierStarted(tierIndex int, taskNames []string) {}
-func (m *MockReporter) TaskStarted(task string)                       {}
-
-func (m *MockReporter) TaskSkipped(task string, reason string) {
-	m.SkippedTasks[task] = true
+func (m *MockReporter) PipelineStarted()     {}
+func (m *MockReporter) TierStarted([]string) {}
+func (m *MockReporter) TaskOutput(task, line string) {
+	m.Lines[task] = append(m.Lines[task], line)
 }
 
-func (m *MockReporter) TaskSucceeded(task string) {
-	m.SucceededTasks[task] = true
+func (m *MockReporter) TaskFinished(res TaskResult) {
+	switch res.Status {
+	case StatusSkipped:
+		m.SkippedTasks[res.Node.Name] = true
+	case StatusFailed:
+		m.FailedTasks[res.Node.Name] = true
+	default:
+		m.SucceededTasks[res.Node.Name] = true
+	}
 }
 
-func (m *MockReporter) TaskFailed(task string, output string) {
-	m.FailedTasks[task] = true
-}
-
-func (m *MockReporter) PipelineFinished(success bool) {}
+func (m *MockReporter) TasksNotRun(tasks []string)           { m.NotRun = append(m.NotRun, tasks...) }
+func (m *MockReporter) PipelineFinished(bool, time.Duration) {}

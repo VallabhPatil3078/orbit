@@ -1,31 +1,30 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Report something that does not work as documented
 title: ''
 labels: bug
 assignees: ''
 ---
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+**What happened, and what did you expect?**
 
-**To Reproduce**
-Steps to reproduce the behavior:
-1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
+**How can we reproduce it?**
+The smallest `orbit.yaml` that shows the problem:
 
-**Expected behavior**
-A clear and concise description of what you expected to happen.
+```yaml
 
-**Screenshots**
-If applicable, add screenshots to help explain your problem.
+```
 
-**Environment:**
- - OS: [e.g. macOS, Windows, Linux]
- - Orbit Version: [e.g. 1.0.0, or commit hash]
- - Go Version: [e.g. 1.26]
+The command you ran and its complete output:
 
-**Additional context**
-Add any other context about the problem here.
+```
+
+```
+
+**Environment**
+- `orbit version`:
+- `git --version`:
+- Operating system:
+- Is this a linked worktree or submodule, or is `core.hooksPath` set?
+
+Please report security problems privately; see SECURITY.md.

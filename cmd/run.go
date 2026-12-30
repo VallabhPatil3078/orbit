@@ -23,25 +23,34 @@ type runOptions struct {
 	all   bool
 	base  string
 	quiet bool
+	tasks []string // empty means all
 }
 
 func newRunCmd() *cobra.Command {
 	var opts runOptions
 	c := &cobra.Command{
-		Use:   "run",
+		Use:   "run [task...]",
 		Short: "Executes the DAG pipeline",
-		Long:  `Parses orbit.yaml, builds the DAG, and executes the tasks concurrently.`,
-		RunE: func(*cobra.Command, []string) error {
+		Long: `Parses orbit.yaml, builds the DAG, and executes the tasks concurrently.
+
+Without arguments, tasks whose files have not changed are skipped. Naming tasks
+runs exactly those and everything they depend on, whatever has changed.`,
+		RunE: func(_ *cobra.Command, args []string) error {
+			if len(args) > 0 && opts.base != "" {
+				return errors.New("--base chooses tasks by their files and cannot be combined with task names")
+			}
+			opts.tasks = args
 			return run(opts)
 		},
 	}
 	c.Flags().BoolVar(&opts.all, "all", false, "Force run all tasks regardless of path filters")
 	c.Flags().StringVar(&opts.base, "base", "", "Run tasks for files changed since branching off this ref (e.g. main) instead of staged files")
-	c.Flags().BoolVarP(&opts.quiet, "quiet", "q", false, "Suppress non-essential task output")
+	c.Flags().BoolVarP(&opts.quiet, "quiet", "q", false, "Print only failed tasks and the final status")
 	return c
 }
 
-func run(opts runOptions) error {
+func run(opts runOptions) (err error) {
+	start := time.Now()
 	ctx, sig := watchSignals()
 
 	repo, configPath, repoErr, err := locate()
@@ -62,24 +71,35 @@ func run(opts runOptions) error {
 		warn("%s: %s", config.FileName, u)
 	}
 
+	if len(opts.tasks) > 0 {
+		if err := p.only(opts.tasks); err != nil {
+			return err
+		}
+	}
+
 	var rep runner.Reporter = &runner.TextReporter{}
 	if opts.quiet {
 		rep = &runner.QuietReporter{}
 	}
 	rep.PipelineStarted()
 
-	var skip map[string]bool
-	if !opts.all {
-		if repo == nil {
-			return fmt.Errorf("could not get changed files (run with --all to force): %w", repoErr)
+	files, skip, err := selectWork(repo, repoErr, p, opts)
+	if err != nil {
+		return err
+	}
+
+	tmp, err := os.MkdirTemp("", "orbit-run-")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := os.RemoveAll(tmp); err != nil {
+			warn("could not remove temporary files: %v", err)
 		}
-		changed, err := changedFiles(repo, opts.base)
-		if err != nil {
-			return fmt.Errorf("could not get changed files (run with --all to force): %w", err)
-		}
-		if len(changed) == 0 && opts.base == "" {
-			warn("No staged changes detected — running all tasks as a fallback.")
-		} else if skip, err = runner.Skips(p.tiers, changed); err != nil {
+	}()
+	var taskEnv map[string][]string
+	if repo != nil {
+		if taskEnv, err = runner.WriteFileLists(tmp, repo.Root, p.tiers, skip, files); err != nil {
 			return err
 		}
 	}
@@ -90,9 +110,10 @@ func run(opts runOptions) error {
 		Timeout:  defaultTimeout,
 		Grace:    gracePeriod,
 		Force:    sig.force,
+		TaskEnv:  taskEnv,
 		Reporter: rep,
 	})
-	rep.PipelineFinished(err == nil)
+	rep.PipelineFinished(err == nil, time.Since(start))
 	switch {
 	case err == nil:
 		return nil
@@ -103,6 +124,31 @@ func run(opts runOptions) error {
 	default:
 		return &exitError{code: exitTask}
 	}
+}
+
+// selectWork decides which files a run is about and which tasks have nothing
+// to do with them. When everything is to run, the files are all tracked ones.
+func selectWork(repo *git.Repo, repoErr error, p *pipeline, opts runOptions) (files []string, skip map[string]bool, err error) {
+	everything := opts.all || len(opts.tasks) > 0
+	if repo == nil {
+		if everything {
+			return nil, nil, nil
+		}
+		return nil, nil, fmt.Errorf("could not get changed files (run with --all to force): %w", repoErr)
+	}
+	if !everything {
+		files, err = changedFiles(repo, opts.base)
+		if err != nil {
+			return nil, nil, fmt.Errorf("could not get changed files (run with --all to force): %w", err)
+		}
+		if len(files) > 0 || opts.base != "" {
+			skip, err = runner.Skips(p.tiers, files)
+			return files, skip, err
+		}
+		warn("No staged changes detected — running all tasks as a fallback.")
+	}
+	files, err = repo.TrackedFiles()
+	return files, nil, err
 }
 
 func changedFiles(repo *git.Repo, base string) ([]string, error) {

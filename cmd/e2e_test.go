@@ -215,3 +215,103 @@ func TestRunOutsideRepository(t *testing.T) {
 		t.Errorf("run --all: %+v", got)
 	}
 }
+
+func TestOutputAppearsOnce(t *testing.T) {
+	t.Parallel()
+	dir := testutil.NewRepo(t)
+	testutil.Write(t, dir, "orbit.yaml", "tasks:\n  good: {command: echo from-good}\n  bad: {command: echo from-bad && exit 1}\n  next: {command: exit 0, depends_on: [bad]}")
+	loud := orbit(t, dir, "run").stdout
+	quiet := orbit(t, dir, "run", "--quiet").stdout
+	for _, c := range []struct {
+		mode, out, text string
+		want            int
+	}{
+		{"normal", loud, "from-good", 1}, {"normal", loud, "from-bad", 1},
+		{"normal", loud, "exit code 1", 1}, {"normal", loud, "not run: next", 1},
+		{"quiet", quiet, "from-good", 0}, {"quiet", quiet, "from-bad", 1},
+		{"quiet", quiet, "exit code 1", 1},
+	} {
+		if got := strings.Count(c.out, c.text); got != c.want {
+			t.Errorf("%s mode prints %q %d times, want %d:\n%s", c.mode, c.text, got, c.want, c.out)
+		}
+	}
+}
+
+func TestRunNamedTasks(t *testing.T) {
+	t.Parallel()
+	dir := testutil.NewRepo(t)
+	testutil.Write(t, dir, "orbit.yaml", `tasks:
+  generate: {command: echo ran-generate, trigger_paths: [nothing]}
+  build: {command: echo ran-build, depends_on: [generate], trigger_paths: [nothing]}
+  other: {command: echo ran-other}
+`)
+	testutil.Git(t, dir, "add", ".")
+	got := orbit(t, dir, "run", "build")
+	if got.code != 0 || !strings.Contains(got.stdout, "ran-generate") || !strings.Contains(got.stdout, "ran-build") || strings.Contains(got.stdout, "ran-other") {
+		t.Errorf("%+v", got)
+	}
+	if got := orbit(t, dir, "run", "biuld"); got.code != 1 || !strings.Contains(got.stderr, `did you mean "build"?`) {
+		t.Errorf("%+v", got)
+	}
+	if got := orbit(t, dir, "run", "build", "--base", "HEAD"); got.code != 1 {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestFileLists(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX tools")
+	}
+	dir := testutil.NewRepo(t)
+	testutil.Write(t, dir, "orbit.yaml", `tasks:
+  show:
+    command: tr '\0' '|' < "$ORBIT_FILES0" > ../zero; cp "$ORBIT_FILES" ../lines; dirname "$ORBIT_FILES" > ../tmpdir
+    working_dir: sub
+    trigger_paths: ["src/**"]
+    ignore_paths: ["**/*.md"]
+`)
+	for _, name := range []string{"src/old", "src/gone", "sub/x"} {
+		testutil.Write(t, dir, name, "")
+	}
+	testutil.Git(t, dir, "add", ".")
+	testutil.Git(t, dir, "commit", "-qm", "x")
+
+	abs := func(names ...string) (s string) {
+		for _, n := range names {
+			s += filepath.Join(dir, n) + "|"
+		}
+		return s
+	}
+	check := func(want string, args ...string) {
+		t.Helper()
+		if got := orbit(t, dir, append([]string{"run"}, args...)...); got.code != 0 {
+			t.Fatalf("%+v", got)
+		}
+		if got := read(t, dir, "zero"); got != want {
+			t.Errorf("%q: got %q, want %q", args, got, want)
+		}
+		if _, err := os.Stat(strings.TrimSpace(read(t, dir, "tmpdir"))); err == nil {
+			t.Error("the lists were not cleaned up")
+		}
+	}
+
+	testutil.Git(t, dir, "rm", "-q", "src/gone")
+	check("")
+	for _, name := range []string{"src/a b", "src/new\nline", "src/notes.md", "docs/x"} {
+		testutil.Write(t, dir, name, "")
+		testutil.Git(t, dir, "add", name)
+	}
+	check(abs("src/a b", "src/new\nline"))
+	check(abs("src/a b", "src/new\nline", "src/old"), "--all")
+	check(abs("src/a b", "src/new\nline", "src/old"), "show")
+}
+
+func TestVersion(t *testing.T) {
+	t.Parallel()
+	for _, arg := range []string{"version", "--version"} {
+		if got := orbit(t, t.TempDir(), arg); got.stdout != "orbit version test\n" {
+			t.Errorf("%s: %+v", arg, got)
+		}
+	}
+}

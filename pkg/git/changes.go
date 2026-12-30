@@ -2,6 +2,7 @@ package git
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -35,4 +36,11 @@ func (r *Repo) FilesSince(ref string) (files []string, notice string, err error)
 	}
 	out, err = r.git(append(diffArgs, from, "--")...)
 	return splitNUL(out), notice, err
+}
+
+// TrackedFiles lists every file in the index.
+func (r *Repo) TrackedFiles() ([]string, error) {
+	out, err := r.git("ls-files", "-z")
+	// A file with merge conflicts is listed once per version.
+	return slices.Compact(splitNUL(out)), err
 }

@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
+	"github.com/VallabhPatil3078/orbit/internal/suggest"
 	"github.com/VallabhPatil3078/orbit/pkg/config"
 	"github.com/VallabhPatil3078/orbit/pkg/git"
 	"github.com/VallabhPatil3078/orbit/pkg/graph"
@@ -67,4 +69,38 @@ func loadPipeline(data []byte) (*pipeline, error) {
 		return nil, &exitError{exitDAG, err}
 	}
 	return &pipeline{cfg: cfg, tiers: tiers}, nil
+}
+
+// only narrows the pipeline to the named tasks and everything they depend on.
+func (p *pipeline) only(names []string) error {
+	keep := make(map[string]bool)
+	var add func(name string)
+	add = func(name string) {
+		if !keep[name] {
+			keep[name] = true
+			for _, dep := range p.cfg.Tasks[name].DependsOn {
+				add(dep)
+			}
+		}
+	}
+	for _, name := range names {
+		if _, ok := p.cfg.Tasks[name]; !ok {
+			known := slices.Sorted(maps.Keys(p.cfg.Tasks))
+			if s := suggest.Closest(name, known); s != "" {
+				return fmt.Errorf("unknown task %q (did you mean %q?)", name, s)
+			}
+			return fmt.Errorf("unknown task %q; the tasks are: %s", name, strings.Join(known, ", "))
+		}
+		add(name)
+	}
+
+	var tiers [][]*graph.Node
+	for _, tier := range p.tiers {
+		tier = slices.DeleteFunc(tier, func(n *graph.Node) bool { return !keep[n.Name] })
+		if len(tier) > 0 {
+			tiers = append(tiers, tier)
+		}
+	}
+	p.tiers = tiers
+	return nil
 }

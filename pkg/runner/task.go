@@ -20,7 +20,7 @@ const drainWait = time.Second
 // runTask runs one command and returns once it has exited and all of its
 // output has been read, or once it has been stopped because ctx ended or its
 // time limit passed.
-func runTask(ctx context.Context, n *graph.Node, opts Options) TaskResult {
+func runTask(ctx context.Context, n *graph.Node, opts Options, onLine func(string)) TaskResult {
 	start := time.Now()
 	res := TaskResult{Node: n}
 	fail := func(err error, reason string) TaskResult {
@@ -62,6 +62,8 @@ func runTask(ctx context.Context, n *graph.Node, opts Options) TaskResult {
 
 	cmd := shellCommand(n.Command)
 	cmd.Dir = dir
+	cmd.Env = opts.Env
+	cmd.Env = append(cmd.Environ(), opts.TaskEnv[n.Name]...) // Environ adds PWD
 	cmd.Stdout, cmd.Stderr = pw, pw
 
 	tree := NewProcessTree(cmd)
@@ -78,7 +80,7 @@ func runTask(ctx context.Context, n *graph.Node, opts Options) TaskResult {
 		defer close(drained)
 		w := &lineWriter{max: maxLine, emit: func(line string) {
 			capture.addLine(line)
-			fmt.Printf("[%s] %s\n", n.Name, line)
+			onLine(line)
 		}}
 		_, _ = io.Copy(w, pr)
 		w.Close()

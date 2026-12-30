@@ -43,7 +43,7 @@ concurrently to maximize CPU efficiency during your Git pre-commit workflow.`,
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
-	root.AddCommand(newInitCmd(), newRunCmd(), newValidateCmd())
+	root.AddCommand(newInitCmd(), newRunCmd(), newValidateCmd(), newVersionCmd(version))
 	return root
 }
 

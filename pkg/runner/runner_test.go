@@ -143,7 +143,7 @@ func TestExecute_ProcessTreeCleanup(t *testing.T) {
 func runOne(t *testing.T, command string, timeout, grace time.Duration) TaskResult {
 	t.Helper()
 	n := &graph.Node{Name: "task", Command: command}
-	return runTask(context.Background(), n, Options{Timeout: timeout, Grace: grace})
+	return runTask(context.Background(), n, Options{Timeout: timeout, Grace: grace}, func(string) {})
 }
 
 func TestLineWriter(t *testing.T) {
@@ -174,7 +174,7 @@ func TestTailBuffer(t *testing.T) {
 func TestRunTask_MissingWorkingDir(t *testing.T) {
 	t.Parallel()
 	n := &graph.Node{Name: "task", Command: "echo hi", WorkingDir: "no-such-dir"}
-	res := runTask(context.Background(), n, Options{Timeout: time.Minute})
+	res := runTask(context.Background(), n, Options{Timeout: time.Minute}, func(string) {})
 	if res.Status != StatusFailed || !strings.Contains(res.Reason, "no-such-dir") {
 		t.Errorf("got %+v", res)
 	}
@@ -200,5 +200,23 @@ func TestExecute_CancelledBeforeStart(t *testing.T) {
 	err := Execute(ctx, [][]*graph.Node{{n}}, Options{Reporter: rep, Timeout: time.Minute})
 	if !errors.Is(err, ErrInterrupted) || rep.SucceededTasks["task"] {
 		t.Errorf("err = %v, succeeded = %v", err, rep.SucceededTasks)
+	}
+}
+
+func TestExecute_ReportsUnstartedTasks(t *testing.T) {
+	t.Parallel()
+	tiers := [][]*graph.Node{
+		{{Name: "ok", Command: "echo one"}, {Name: "bad", Command: "exit 1"}},
+		{{Name: "later", Command: "exit 0"}, {Name: "skipped", Command: "exit 0"}},
+	}
+	rep := NewMockReporter()
+	err := Execute(context.Background(), tiers, Options{
+		Reporter: rep, Timeout: time.Minute, Skip: map[string]bool{"skipped": true},
+	})
+	if err == nil || !rep.SucceededTasks["ok"] || !rep.FailedTasks["bad"] || !slices.Equal(rep.NotRun, []string{"later"}) {
+		t.Errorf("err = %v, reporter = %+v", err, rep)
+	}
+	if !slices.Equal(rep.Lines["ok"], []string{"one"}) {
+		t.Errorf("lines = %q", rep.Lines)
 	}
 }

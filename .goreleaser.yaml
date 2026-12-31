@@ -1,10 +1,7 @@
 version: 2
 project_name: orbit
 
-# Notes for a release cover everything since the last stable one.
-git:
-  ignore_tags:
-    - "*-rc*"
+# Release notes come from CHANGELOG.md; see internal/releasenotes.
 
 before:
   hooks:
@@ -55,9 +52,3 @@ release:
   prerelease: auto
 snapshot:
   version_template: "{{ incpatch .Version }}-next"
-changelog:
-  sort: asc
-  filters:
-    exclude:
-      - '^docs:'
-      - '^test:'

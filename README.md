@@ -1,5 +1,6 @@
 # Orbit 🪐
 ![CI](https://github.com/VallabhPatil3078/orbit/actions/workflows/ci.yml/badge.svg)
+[![Website](https://img.shields.io/badge/Website-orbit-blue?style=flat&logo=google-earth)](https://vallabhpatil3078.github.io/orbit/)
 
 **Orbit** is a localized, DAG-based task orchestrator that checks your Git commits before they are made.
 

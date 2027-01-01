@@ -1,10 +1,10 @@
-# Checks for Orbit's own commits. These commands need a POSIX shell.
+# Checks for Orbit's own commits. The commands have to work in sh and in cmd.
 version: 1
 run_against: staged
 
 tasks:
   format:
-    command: 'test -z "$(xargs -0 gofmt -l < "$ORBIT_FILES0" | tee /dev/stderr)"'
+    command: "go run -trimpath ./internal/fmtcheck"
     trigger_paths: ["**/*.go"]
   vet:
     command: "go vet -trimpath ./..."

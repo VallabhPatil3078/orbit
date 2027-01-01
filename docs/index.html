@@ -2,132 +2,211 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Orbit - A localized, high-performance DAG-based task orchestrator for Git commits.">
-    <meta property="og:title" content="Orbit | Instant CI/CD for Git Commits">
-    <meta property="og:description" content="A high-performance DAG-based task orchestrator that catches broken code before you commit it.">
-    <meta property="og:image" content="https://VallabhPatil3078.github.io/orbit/assets/og-preview.png">
-    <meta property="og:url" content="https://VallabhPatil3078.github.io/orbit/">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Orbit: test the commit, not your working folder</title>
+    <meta name="description" content="Orbit is a Git pre-commit tool that runs your linters, tests and builds on exactly what you staged, in parallel where it can.">
+    <meta name="theme-color" content="#dce4ec">
+    <link rel="canonical" href="https://vallabhpatil3078.github.io/orbit/">
+    <meta property="og:title" content="Orbit: test the commit, not your working folder">
+    <meta property="og:description" content="A Git pre-commit tool that runs your linters, tests and builds on exactly what you staged.">
+    <meta property="og:image" content="https://vallabhpatil3078.github.io/orbit/assets/og-preview.png">
+    <meta property="og:image:alt" content="Orbit. Test the commit, not your working folder.">
+    <meta property="og:url" content="https://vallabhpatil3078.github.io/orbit/">
     <meta property="og:type" content="website">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Orbit | Instant CI/CD for Git Commits">
-    <meta name="twitter:description" content="A high-performance DAG-based task orchestrator that catches broken code before you commit it.">
-    <meta name="twitter:image" content="https://VallabhPatil3078.github.io/orbit/assets/og-preview.png">
-    <title>Orbit | Instant CI/CD for Git Commits</title>
-    
-    <link rel="icon" type="image/png" href="assets/favicon.png">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
-    
+    <link rel="icon" type="image/svg+xml" href="assets/planet.svg">
+    <link rel="alternate icon" type="image/png" href="assets/favicon.png">
+    <link rel="preload" href="assets/fonts/encode-sans.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <div class="bg-mesh"></div>
+    <a class="skip-link" href="#main">Skip to content</a>
 
-    <header class="header">
-        <div class="logo">
-            <img src="assets/logo.png" alt="Orbit Logo" class="logo-img" width="32" height="32">
-            <span>Orbit</span>
-        </div>
-        <nav class="nav">
-            <a href="https://github.com/VallabhPatil3078/orbit" target="_blank" class="nav-link">GitHub</a>
-            <a href="https://github.com/VallabhPatil3078/orbit/releases" target="_blank" class="nav-link">Releases</a>
+    <header class="site-header wrap">
+        <a class="brand" href="./"><img src="assets/planet.svg" alt="" width="44" height="44">Orbit</a>
+        <nav aria-label="Main">
+            <a href="#start">Get started</a>
+            <a href="https://github.com/VallabhPatil3078/orbit#readme">Docs</a>
+            <a href="https://github.com/VallabhPatil3078/orbit">GitHub</a>
         </nav>
     </header>
 
-    <main class="main-content">
-        <section class="hero">
-            <div class="hero-badge" id="version-badge">Loading latest version…</div>
-            <h1 class="hero-title">Instant CI/CD for your<br><span class="gradient-text">Git Commits</span></h1>
-            <p class="hero-subtitle">
-                A high-performance DAG-based task orchestrator that catches broken code before you commit it.
-            </p>
-            
-            <div class="install-box">
-                <div class="code-line">
-                    <span class="prompt">$</span>
-                    <span class="command">go install github.com/VallabhPatil3078/orbit@latest</span>
+    <main id="main">
+        <section class="hero wrap">
+            <div class="hero-copy">
+                <h1>Test the commit, not your working folder.</h1>
+                <p class="lead">Orbit is a Git pre-commit tool. It runs your linters, tests and builds on exactly what you staged, and stops the commit if something fails.</p>
+                <div class="command">
+                    <code id="cmd-hero">go install github.com/<wbr>VallabhPatil3078/<wbr>orbit@latest</code>
+                    <button type="button" class="copy" data-copy="cmd-hero" aria-label="Copy install command">Copy</button>
                 </div>
-                <button class="copy-btn" id="copy-btn" aria-label="Copy install command to clipboard">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                    </svg>
-                </button>
+                <p class="aside">Needs Go 1.26 or later. No Go? <a href="#start">Download a binary</a>.</p>
             </div>
-            <div class="copy-toast" id="copy-toast">Copied to clipboard!</div>
+
+            <div class="run" id="run">
+                <svg class="rings" viewBox="-400 -205 800 420" role="img" aria-labelledby="rings-title rings-desc">
+                    <title id="rings-title">A commit being checked by Orbit</title>
+                    <desc id="rings-desc">The commit is a planet. Lint and format pass on the first ring, and docs is skipped. Test fails on the second ring, so build, on the third ring, does not run.</desc>
+                    <defs><clipPath id="globe"><circle r="100"/></clipPath></defs>
+                    <g transform="rotate(-14)" fill="none">
+                        <ellipse class="ring ring-3" rx="370" ry="160"/>
+                        <ellipse class="ring ring-2" rx="290" ry="112"/>
+                        <path class="ring ring-1" d="M-205 0A205 66 0 0 1 205 0"/>
+                        <g clip-path="url(#globe)">
+                            <circle r="100" fill="#a04a26"/>
+                            <path d="M-110-46Q0-16 110-46" stroke="#c9a26b" stroke-width="17"/>
+                            <path d="M-110-20Q0 12 110-20" stroke="#e58a4f" stroke-width="34"/>
+                            <path d="M-110 74Q0 100 110 74" stroke="#c9a26b" stroke-width="18"/>
+                        </g>
+                        <path class="ring-gap" d="M-205 0A205 66 0 0 0 205 0"/>
+                        <path class="ring ring-1" d="M-205 0A205 66 0 0 0 205 0"/>
+                    </g>
+                    <g class="task" data-task="docs" data-state="skipped" transform="translate(145 14)"><circle r="11"/><text x="22" y="2">docs<tspan class="status" x="22" dy="1.1em">skipped</tspan></text></g>
+                    <g class="task" data-task="format" data-state="passed" transform="translate(154 -77)"><circle r="14"/><text x="22" y="-18">format<tspan class="status" x="22" dy="1.1em">passed</tspan></text></g>
+                    <g class="task" data-task="lint" data-state="passed" transform="translate(-164 75)"><circle r="14"/><text x="-20" y="18" text-anchor="end">lint<tspan class="status" x="-20" dy="1.1em">passed</tspan></text></g>
+                    <g class="task" data-task="test" data-state="failed" transform="translate(-71 126)"><circle r="18"/><path class="cross" d="M-6-6 6 6M6-6-6 6"/><text x="29" y="2">test<tspan class="status" x="29" dy="1.1em">failed</tspan></text></g>
+                    <g class="task" data-task="build" data-state="not run" transform="translate(146 -179)"><circle r="14"/><text x="25" y="0">build<tspan class="status" x="25" dy="1.1em">not run</tspan></text></g>
+                </svg>
+                <p class="caption">The planet is your commit. Each ring waits for the one inside it.</p>
+
+<pre class="terminal" id="terminal" tabindex="0" aria-label="Output of the commit"><code><span class="l" data-at="0"><b>$ git commit -m "Keep blocked admins out"</b></span>
+<span class="l" data-at="500">-&gt; Starting Orbit Pipeline...</span>
+<span class="l warn" data-at="700">[!] Only staged content is checked. Not included: src/login.js</span>
+<span class="l dim" data-at="700">[!] To check the files on disk, use: orbit run --against working_tree</span>
+<span class="l dim" data-at="1000">  - docs (skipped: no relevant files changed)</span>
+
+<span class="l" data-at="1300">[ Orbit ] Running format, lint...</span>
+<span class="l ok" data-at="2400">  [OK] format (completed in 91ms)</span>
+<span class="l ok" data-at="2600">  [OK] lint (completed in 100ms)</span>
+
+<span class="l" data-at="2900">[ Orbit ] Running test...</span>
+<span class="l bad" data-at="4200">[test] FAIL blocked admins cannot log in</span>
+<span class="l bad" data-at="4300">  [FAIL] test (failed after 209ms: exit code 1)</span>
+<span class="l dim" data-at="4700">  - not run: build</span>
+
+<span class="l bad" data-at="5000">[X] Orbit pipeline failed after 561ms!</span></code></pre>
+                <p class="replay-row"><span>Real output from a small demo project, played back slower.</span> <button type="button" id="replay" hidden>Replay</button></p>
+            </div>
         </section>
 
-        <section class="features">
-            <div class="feature-card">
-                <div class="feature-icon">🛡️</div>
-                <h3 class="feature-title">Checks What You Commit</h3>
-                <p class="feature-desc">Runs tasks on a copy of exactly the staged content, so a fix you forgot to stage can't hide a broken commit. Your files are never touched.</p>
+        <section class="staged wrap" aria-labelledby="staged-title">
+            <div class="section-intro">
+                <h2 id="staged-title">You fixed the bug. You forgot to add it.</h2>
+                <p>That is what happened above. The fix was saved on disk but never staged, so the commit still had the bug. A check that reads your folder would have let it through.</p>
             </div>
-            <div class="feature-card">
-                <div class="feature-icon">⚡</div>
-                <h3 class="feature-title">Maximum Concurrency</h3>
-                <p class="feature-desc">Independent tasks run in parallel using Go Goroutines to maximize your CPU efficiency.</p>
+            <div class="versions">
+                <div class="version version-commit">
+                    <h3>In the commit</h3>
+                    <pre tabindex="0" aria-label="Staged code"><code>canLogIn = (user) =&gt;
+  user.active <mark>|| user.admin</mark></code></pre>
+                    <p><strong>Test fails.</strong> This is what Orbit checks, so the commit stops.</p>
+                </div>
+                <div class="version version-disk">
+                    <h3>On your disk</h3>
+                    <pre tabindex="0" aria-label="Code on disk"><code>canLogIn = (user) =&gt;
+  user.active</code></pre>
+                    <p><strong>Test passes.</strong> But this is not what you were about to commit.</p>
+                </div>
             </div>
-            <div class="feature-card">
-                <div class="feature-icon">🧠</div>
-                <h3 class="feature-title">DAG Engine</h3>
-                <p class="feature-desc">Parses dependencies using Kahn's topological sort algorithm to guarantee correct execution order.</p>
+            <p class="after">Run <code>git add src/login.js</code>, commit again, and it goes through. Orbit checks a temporary copy and never stashes your changes.</p>
+        </section>
+
+        <section class="config wrap" aria-labelledby="config-title">
+            <div class="section-intro">
+                <h2 id="config-title">Say what depends on what. Orbit works out the order.</h2>
+                <p>List your commands in <code>orbit.yaml</code>. Anything that can run at the same time does.</p>
             </div>
-            <div class="feature-card">
-                <div class="feature-icon">🎯</div>
-                <h3 class="feature-title">Smart Path Filtering</h3>
-                <p class="feature-desc">Skips tasks whose files haven't changed, and can hand each command just the files that did.</p>
-            </div>
-            <div class="feature-card">
-                <div class="feature-icon">📦</div>
-                <h3 class="feature-title">Zero Dependency</h3>
-                <p class="feature-desc">A single, compiled Go binary that won't bloat your project repository with heavy node_modules.</p>
-            </div>
-            <div class="feature-card">
-                <div class="feature-icon">🔍</div>
-                <h3 class="feature-title">Clear Results</h3>
-                <p class="feature-desc">Live output, durations and the reason for every failure. A task that hangs is stopped, along with its child processes.</p>
+            <div class="config-pair">
+<pre class="yaml" tabindex="0" aria-label="Example orbit.yaml"><code><i>version:</i> 1
+<i>run_against:</i> staged
+<i>link_paths:</i> ["node_modules"]
+
+<i>tasks:</i>
+  <b>lint:</b>
+    <i>command:</i> "npx eslint ."
+    <i>trigger_paths:</i> ["src/**"]
+  <b>format:</b>
+    <i>command:</i> "npx prettier --check src"
+    <i>trigger_paths:</i> ["src/**"]
+  <b>docs:</b>
+    <i>command:</i> "npx markdownlint-cli docs"
+    <i>trigger_paths:</i> ["docs/**"]
+  <b>test:</b>
+    <i>command:</i> "npm test"
+    <i>depends_on:</i> ["lint", "format"]
+  <b>build:</b>
+    <i>command:</i> "npm run build"
+    <i>depends_on:</i> ["test"]
+    <i>timeout:</i> "5m"</code></pre>
+                <ol class="order">
+                    <li><strong>lint, format and docs</strong> start together. Each is skipped if none of its files changed.</li>
+                    <li><strong>test</strong> starts once lint and format pass.</li>
+                    <li><strong>build</strong> starts once test passes, and is stopped if it takes over five minutes.</li>
+                </ol>
             </div>
         </section>
 
-        <section class="code-showcase">
-            <div class="window">
-                <div class="window-header">
-                    <div class="window-dots">
-                        <span class="dot close"></span>
-                        <span class="dot minimize"></span>
-                        <span class="dot maximize"></span>
-                    </div>
-                    <div class="window-title">orbit.yaml</div>
-                </div>
-                <div class="window-body">
-<pre><code><span class="keyword">version</span>: <span class="number">1</span>
-<span class="keyword">run_against</span>: <span class="string">staged</span>
-
-<span class="keyword">tasks</span>:
-  <span class="string">compile</span>:
-    <span class="keyword">command</span>: <span class="string">"mvn clean compile"</span>
-    <span class="keyword">working_dir</span>: <span class="string">"./backend"</span>
-    <span class="keyword">depends_on</span>: []
-    <span class="keyword">trigger_paths</span>: [<span class="string">"backend/**/*.java"</span>]
-    <span class="keyword">timeout</span>: <span class="string">"2m"</span>
-
-  <span class="string">test</span>:
-    <span class="keyword">command</span>: <span class="string">"mvn test"</span>
-    <span class="keyword">working_dir</span>: <span class="string">"./backend"</span>
-    <span class="keyword">depends_on</span>: [<span class="string">"compile"</span>]
-    <span class="comment"># Automatically skipped if compile is skipped!</span></code></pre>
-                </div>
+        <section class="start" id="start" aria-labelledby="start-title">
+            <div class="wrap">
+                <h2 id="start-title">Get started</h2>
+                <ol class="steps">
+                    <li>
+                        <h3>Install Orbit</h3>
+                        <div class="command">
+                            <code id="cmd-install">go install github.com/<wbr>VallabhPatil3078/<wbr>orbit@latest</code>
+                            <button type="button" class="copy" data-copy="cmd-install" aria-label="Copy install command">Copy</button>
+                        </div>
+                        <p>Or download <a id="release" href="https://github.com/VallabhPatil3078/orbit/releases/latest">the latest release</a> and put it on your <code>PATH</code>:</p>
+                        <ul class="downloads">
+                            <li>macOS: <a href="https://github.com/VallabhPatil3078/orbit/releases/latest/download/orbit_Darwin_arm64.tar.gz">Apple silicon</a> or <a href="https://github.com/VallabhPatil3078/orbit/releases/latest/download/orbit_Darwin_x86_64.tar.gz">Intel</a></li>
+                            <li>Linux: <a href="https://github.com/VallabhPatil3078/orbit/releases/latest/download/orbit_Linux_x86_64.tar.gz">x86-64</a> or <a href="https://github.com/VallabhPatil3078/orbit/releases/latest/download/orbit_Linux_arm64.tar.gz">ARM64</a></li>
+                            <li>Windows: <a href="https://github.com/VallabhPatil3078/orbit/releases/latest/download/orbit_Windows_x86_64.zip">x86-64</a></li>
+                        </ul>
+                    </li>
+                    <li>
+                        <h3>Set up your repository</h3>
+                        <div class="command">
+                            <code id="cmd-init">orbit init</code>
+                            <button type="button" class="copy" data-copy="cmd-init" aria-label="Copy setup command">Copy</button>
+                        </div>
+                        <p>This creates <code>orbit.yaml</code> and installs the pre-commit hook. Edit the file to add your own commands.</p>
+                    </li>
+                    <li>
+                        <h3>Commit as usual</h3>
+                        <div class="command">
+                            <code id="cmd-commit">git commit</code>
+                            <button type="button" class="copy" data-copy="cmd-commit" aria-label="Copy commit command">Copy</button>
+                        </div>
+                        <p>To try it without committing, stage something and use <code>orbit run</code>.</p>
+                    </li>
+                </ol>
             </div>
+        </section>
+
+        <section class="know wrap" aria-labelledby="know-title">
+            <h2 id="know-title">Good to know</h2>
+            <dl>
+                <div><dt>Check only what changed</dt><dd>Orbit can give a command the list of changed files, so a linter reads three files instead of three thousand.</dd></div>
+                <div><dt>Hung tasks get stopped</dt><dd>A task that runs past its time limit is stopped, along with any processes it started. The default limit is 10 minutes.</dd></div>
+                <div><dt>Releases are signed</dt><dd>Since v0.2.0, each one has signed checksums and build provenance. See <a href="https://github.com/VallabhPatil3078/orbit#verifying-a-download">how to verify a download</a>.</dd></div>
+                <div><dt>Run it in CI too</dt><dd>Anyone can skip a local hook with <code>git commit --no-verify</code>. The <a href="https://github.com/VallabhPatil3078/orbit#continuous-integration">CI setup</a> closes that gap.</dd></div>
+                <div><dt>Untracked folders need listing</dt><dd>Staged checks leave out untracked files. Add folders such as <code>node_modules</code> to <code>link_paths</code>. They are links, so a task that writes there changes the original.</dd></div>
+                <div><dt>Fixers should only check</dt><dd>In a staged run, a formatter would fix the temporary copy, not your file. Use a check mode such as <code>prettier --check</code>.</dd></div>
+            </dl>
         </section>
     </main>
 
-    <footer class="footer">
-        <p>Built for speed. Powered by Go.</p>
+    <footer class="site-footer wrap">
+        <p>Orbit is open source under the <a href="https://github.com/VallabhPatil3078/orbit/blob/main/LICENSE">MIT License</a>.</p>
+        <nav aria-label="Footer">
+            <a href="https://github.com/VallabhPatil3078/orbit#readme">Docs</a>
+            <a href="https://github.com/VallabhPatil3078/orbit/blob/main/CHANGELOG.md">Changelog</a>
+            <a href="https://github.com/VallabhPatil3078/orbit/blob/main/SECURITY.md">Security</a>
+            <a href="https://github.com/VallabhPatil3078/orbit/blob/main/CONTRIBUTING.md">Contribute</a>
+        </nav>
     </footer>
 
+    <div class="visually-hidden" id="announce" role="status"></div>
     <script src="script.js"></script>
 </body>
 </html>
